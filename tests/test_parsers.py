@@ -2,7 +2,7 @@ import json
 import unittest
 from datetime import datetime, timezone
 
-from scan_nhtw import parse_boc, parse_norges
+from scan_nhtw import parse_boc, parse_norges, parse_sbv
 
 
 TODAY = datetime.now(timezone.utc).date().isoformat()
@@ -20,6 +20,30 @@ class ParserTests(unittest.TestCase):
         self.assertAlmostEqual(parsed.per_usd["JPY"], 1.4 / 0.009)
         self.assertNotIn("VND", parsed.per_usd)
         self.assertEqual(parsed.as_of, TODAY)
+
+    def test_sbv_parser_accepts_only_published_usd_vnd_reference(self):
+        payload = {
+            "bank": "sbv",
+            "rate_date": TODAY,
+            "rates": [
+                {"base": "USD", "quote": "VND", "type": "reference", "value": 25350.0, "derived": False},
+                {"base": "EUR", "quote": "VND", "type": "reference", "value": 29000.0, "derived": True},
+            ],
+        }
+        parsed = parse_sbv([json.dumps(payload).encode("utf-8")])
+        self.assertEqual(parsed.per_usd["VND"], 25350.0)
+        self.assertEqual(parsed.as_of, TODAY)
+
+    def test_sbv_parser_rejects_derived_or_non_reference_rate(self):
+        payload = {
+            "bank": "sbv",
+            "rate_date": TODAY,
+            "rates": [
+                {"base": "USD", "quote": "VND", "type": "indicative", "value": 25350.0, "derived": True},
+            ],
+        }
+        with self.assertRaises(ValueError):
+            parse_sbv([json.dumps(payload).encode("utf-8")])
 
     def test_norges_sdmx_headers_and_unit_multiplier(self):
         csv_text = (

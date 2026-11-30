@@ -1,0 +1,10 @@
+{
+  "default": {
+    "max_deviation_pct": 1.0,
+    "max_age_days": 7,
+    "min_comparators": 1,
+    "fail_on_missing_primary": false
+  },
+  "currencies": {},
+  "sources": {}
+}

@@ -1,4 +1,5 @@
 import json
+import requests
 import unittest
 from datetime import datetime, timezone
 
@@ -113,6 +114,37 @@ class ParserTests(unittest.TestCase):
         self.assertIn("thiếu EXAMPLE_API_KEY", status)
         self.assertEqual(note, "")
         self.assertEqual(item["hang_muc"], "Example source")
+
+    def test_quality_states_and_comparator_label_are_separate(self):
+        from scan_nhtw import evaluate_quality
+        policy = {"max_deviation_pct": 1.0, "max_age_days": 7, "min_comparators": 1}
+        self.assertEqual(evaluate_quality(True, 1, 2, 0.99, policy), "OK")
+        self.assertEqual(evaluate_quality(True, 1, 2, 1.01, policy), "SUY_GIAM")
+        self.assertEqual(evaluate_quality(True, 8, 2, 0.1, policy), "SUY_GIAM")
+        self.assertEqual(evaluate_quality(False, None, 0, None, policy), "LOI")
+
+    def test_pegs_and_usd_do_not_degrade_only_for_missing_comparators(self):
+        from scan_nhtw import evaluate_quality
+        policy = {"max_deviation_pct": 1.0, "max_age_days": 7, "min_comparators": 1}
+        for code in ("USD", "AED", "SAR", "VND"):
+            with self.subTest(code=code):
+                self.assertEqual(evaluate_quality(True, 0, 0, None, policy, exempt_comparators=True), "OK")
+
+    def test_safe_error_message_redacts_ecos_url_and_key(self):
+        from scan_nhtw import safe_error_message
+
+        fake_key = "FAKE_ECOS_KEY_123"
+        exc = requests.HTTPError(
+            "403 Client Error: Forbidden for url: "
+            f"https://ecos.bok.or.kr/api/StatisticSearch/{fake_key}/json/en/1/10"
+        )
+        message = safe_error_message(exc, (fake_key,))
+
+        self.assertIn("403 Client Error", message)
+        self.assertIn("***", message)
+        self.assertNotIn(fake_key, message)
+        self.assertNotIn("ecos.bok.or.kr", message)
+        self.assertNotIn("https://", message)
 
 
 if __name__ == "__main__":

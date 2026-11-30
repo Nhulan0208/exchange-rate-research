@@ -2,7 +2,7 @@ import json
 import unittest
 from datetime import datetime, timezone
 
-from scan_nhtw import parse_boc, parse_norges, parse_sbv
+from scan_nhtw import parse_boc, parse_norges, parse_sbv, parse_nbc, parse_bol
 
 
 TODAY = datetime.now(timezone.utc).date().isoformat()
@@ -44,6 +44,33 @@ class ParserTests(unittest.TestCase):
         }
         with self.assertRaises(ValueError):
             parse_sbv([json.dumps(payload).encode("utf-8")])
+
+
+    def test_nbc_parser_accepts_published_reference_usd_khr_pair(self):
+        payload = {
+            "bank": "nbc", "rate_date": TODAY, "source": "USD", "target": "KHR",
+            "rate": 4060, "rate_type": "reference", "derived": False,
+        }
+        parsed = parse_nbc([json.dumps(payload).encode("utf-8")])
+        self.assertEqual(parsed.per_usd["KHR"], 4060)
+        self.assertEqual(parsed.as_of, TODAY)
+
+    def test_nbc_parser_rejects_derived_pair(self):
+        payload = {
+            "bank": "nbc", "rate_date": TODAY, "source": "USD", "target": "KHR",
+            "rate": 4060, "rate_type": "reference", "derived": True,
+        }
+        with self.assertRaises(ValueError):
+            parse_nbc([json.dumps(payload).encode("utf-8")])
+
+    def test_bol_parser_accepts_published_buy_usd_lak_pair(self):
+        payload = {
+            "bank": "bol", "rate_date": TODAY, "source": "USD", "target": "LAK",
+            "rate": 22466, "rate_type": "buy", "derived": False,
+        }
+        parsed = parse_bol([json.dumps(payload).encode("utf-8")])
+        self.assertEqual(parsed.per_usd["LAK"], 22466)
+        self.assertEqual(parsed.as_of, TODAY)
 
     def test_norges_sdmx_headers_and_unit_multiplier(self):
         csv_text = (

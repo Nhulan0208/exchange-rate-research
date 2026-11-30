@@ -1,23 +1,38 @@
 name: Quet ty gia va quy doi VND
+
 on:
   workflow_dispatch:
   schedule:
     - cron: "30 16 * * 4"   # thứ Năm 23:30 giờ VN: lưu tỷ giá Vietcombank cuối ngày thứ Năm
+
+permissions:
+  contents: write            # để lưu lịch sử vào thư mục lich_su/
+
 jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install -r requirements.txt   # cần: requests pandas openpyxl
-      - run: python scan.py
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Chay scan.py
+        run: python scan.py
         env:
           OXR_API_KEY: ${{ secrets.OXR_API_KEY }}
           CURRENCYLAYER_API_KEY: ${{ secrets.CURRENCYLAYER_API_KEY }}
           FASTFOREX_API_KEY: ${{ secrets.FASTFOREX_API_KEY }}
-          VAPI_KEY: ${{ secrets.VAPI_KEY }}
       - uses: actions/upload-artifact@v4
         with:
           name: so_sanh_api
-          path: so_sanh_api.xlsx
+          path: |
+            so_sanh_api.xlsx
+            ty_gia_VND_chot.csv
+            ty_gia_VND_chot.json
+      - name: Luu lich su vao repo
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add lich_su
+          git diff --cached --quiet || (git commit -m "Luu ty gia $(date -u +%F_%H%M)" && git push)

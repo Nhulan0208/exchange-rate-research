@@ -383,6 +383,18 @@ CHUA_CO_API = [
 ]
 
 
+def build_rate_matrix(rates, asof):
+    """Build the source matrix with object dtype so the date row is type-safe."""
+    matrix = pd.DataFrame(
+        {name: {code: values.get(code) for code in LOGI_CODES}
+         for name, values in rates.items()},
+        dtype=object,
+    )
+    matrix.index.name = "ma"
+    matrix.loc["ngay_du_lieu"] = pd.Series(asof, dtype=object)
+    return matrix
+
+
 def missing_key_result(source):
     """Return status, note, and optional backlog item for a source without its API key."""
     env_name = source["key_env"]
@@ -460,9 +472,7 @@ def main():
         time.sleep(0.5)
 
     # Ma trận X/USD theo từng NHTW, độ lệch, phủ sóng
-    df_matrix = pd.DataFrame({n: {c: r.get(c) for c in LOGI_CODES} for n, r in rates.items()})
-    df_matrix.index.name = "ma"
-    df_matrix.loc["ngay_du_lieu"] = pd.Series(asof)
+    df_matrix = build_rate_matrix(rates, asof)
     cover, warns, final_rows = [], [], []
     sbv = rates.get("SBV", {}).get("VND")
     sbv_asof = asof.get("SBV", "")

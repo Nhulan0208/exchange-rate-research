@@ -1,4 +1,5 @@
 import json
+import requests
 import unittest
 from datetime import datetime, timezone
 
@@ -113,6 +114,22 @@ class ParserTests(unittest.TestCase):
         self.assertIn("thiếu EXAMPLE_API_KEY", status)
         self.assertEqual(note, "")
         self.assertEqual(item["hang_muc"], "Example source")
+
+    def test_safe_error_message_redacts_ecos_url_and_key(self):
+        from scan_nhtw import safe_error_message
+
+        fake_key = "FAKE_ECOS_KEY_123"
+        exc = requests.HTTPError(
+            "403 Client Error: Forbidden for url: "
+            f"https://ecos.bok.or.kr/api/StatisticSearch/{fake_key}/json/en/1/10"
+        )
+        message = safe_error_message(exc, (fake_key,))
+
+        self.assertIn("403 Client Error", message)
+        self.assertIn("***", message)
+        self.assertNotIn(fake_key, message)
+        self.assertNotIn("ecos.bok.or.kr", message)
+        self.assertNotIn("https://", message)
 
 
 if __name__ == "__main__":

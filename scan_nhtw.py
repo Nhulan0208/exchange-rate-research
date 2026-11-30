@@ -337,6 +337,22 @@ def parse_hkma_probe(contents):
                   f"chỉ dò: {len(recs[0]) - 1 if recs else 0} cột tiền tệ; cần xác nhận đơn vị trước khi dùng tính toán")
 
 
+def safe_error_message(exc, secret_values=()):
+    """Keep useful exception text while removing request URLs and credential values."""
+    message = str(exc)
+    for secret in secret_values:
+        if secret:
+            message = message.replace(str(secret), "***")
+
+    def redact_url(match):
+        url = match.group(0)
+        if "ecos.bok.or.kr/api/StatisticSearch/" in url:
+            return "[ECOS URL đã che; key=***]"
+        return "[URL đã che]"
+
+    return re.sub(r"https?://[^\\s\\]\\[\\)\\}\\"']+", redact_url, message)
+
+
 def ecos_url(key):
     end = datetime.now(timezone.utc).date()
     start = end - timedelta(days=10)
@@ -464,9 +480,10 @@ def main():
         except Exception as e:
             code = f"HTTP {e.response.status_code}" if isinstance(e, requests.HTTPError) and e.response is not None else type(e).__name__
             row["status"] = f"lỗi: {code}"
-            row["ghi_chu"] = str(e)[:150]
-            backlog.append({"hang_muc": s["name"], "ly_do": f"{code} {str(e)[:100]}",
-                            "huong_xu_ly": "kiểm tra URL và cấu trúc trả về trên trang tài liệu của NHTW, sửa parser"})
+            safe_message = safe_error_message(e, (key,))
+            row["ghi_chu"] = safe_message[:150]
+            backlog.append({"hang_muc": s["name"], "ly_do": f"{code} {safe_message[:100]}",
+                            "huong_xu_ly": "kiểm tra cấu trúc trả về trên tài liệu của NHTW, sửa parser"})
             print(f"- {s['name']}: {row['status']}")
         rows.append(row)
         time.sleep(0.5)

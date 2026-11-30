@@ -84,6 +84,20 @@ def parse_oxr(j):
     return Parsed(rates=rates, total_codes=len(rates), fiat_codes=None, as_of=as_of)
 
 
+def parse_currencylayer(j):
+    """currencylayer: {"success":true,"timestamp":..,"source":"USD","quotes":{"USDVND":25850,...}}.
+    Lỗi vẫn trả HTTP 200 với success=false nên phải kiểm tra thủ công."""
+    if not j.get("success", False):
+        err = j.get("error", {})
+        raise ValueError(f"currencylayer lỗi {err.get('code')}: {err.get('info')}")
+    src = j.get("source", "USD")
+    rates = {k[len(src):]: v for k, v in j["quotes"].items() if k.startswith(src)}
+    rates[src] = 1.0
+    ts = j.get("timestamp")
+    as_of = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(ts)) if ts else ""
+    return Parsed(rates=rates, total_codes=len(rates), fiat_codes=None, as_of=as_of)
+
+
 def parse_ecb_xml(text):
     """ECB công bố theo EUR -> quy đổi sang cơ sở USD."""
     ns = {"e": "http://www.ecb.int/vocabulary/2002-08-01/eurofxref"}
@@ -152,6 +166,15 @@ APIS = [
         "urls": ["https://openexchangerates.org/api/latest.json?app_id={key}"],
         "hist": "https://openexchangerates.org/api/historical/{date}.json?app_id={key}",
         "parse": parse_oxr,
+    },
+    {
+        "name": "currencylayer (gói Free)",
+        "nhom": "Tổng hợp - cần key",
+        "nguon": "Tổng hợp thương mại (apilayer), KHÔNG phải ngân hàng trung ương; gói Free: 100 lượt/tháng, cập nhật theo ngày",
+        "key_env": "CURRENCYLAYER_API_KEY",
+        "urls": ["http://api.currencylayer.com/live?access_key={key}&source=USD"],   # gói Free chỉ có HTTP
+        "hist": None,                                                                 # gói Free không có lịch sử
+        "parse": parse_currencylayer,
     },
 ]
 
@@ -232,22 +255,66 @@ def build_vnd_table(all_rates, codes):
     return pd.DataFrame(rows), ref, warns
 
 
-def fetch_vn_banks():
-    """SBV + Vietcombank qua vapi.vnappmob.com (key miễn phí, hết hạn 15 ngày; hoặc đặt VAPI_KEY)."""
-    out = {}
+def _num(x):
     try:
-        key = os.environ.get("VAPI_KEY")
+        return float(str(x).replace(",", "").strip())
+    except Exception:
+        return None
+
+
+def fetch_vcb_xml():
+    """Trang XML công khai của Vietcombank (chưa có tài liệu chính thức). Trả (dict, thời điểm)."""
+    url = "https://portal.vietcombank.com.vn/Usercontrols/TVPortal.TyGia/pXML.aspx"
+    r = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
+    print(f"  [vcb_xml] HTTP {r.status_code}, {len(r.content)} byte, đầu file: {r.text[:200]!r}")
+    r.raise_for_status()
+    root = ET.fromstring(r.content)
+    out = {}
+    for e in root.iter("Exrate"):
+        out[e.get("CurrencyCode")] = {"buy_cash": _num(e.get("Buy")),
+                                       "buy_transfer": _num(e.get("Transfer")),
+                                       "sell": _num(e.get("Sell"))}
+    return out, root.findtext("DateTime")
+
+
+def fetch_vn_banks():
+    """Nguồn Việt Nam: vcb_xml (Vietcombank), vcb và sbv (vapi.vnappmob.com). Mỗi nguồn gọi riêng,
+    in chẩn đoán chi tiết. Trả (dict nguồn -> {mã: {buy_cash, buy_transfer, sell}}, cảnh báo)."""
+    out, warns = {}, []
+    try:
+        d, when = fetch_vcb_xml()
+        out["vcb_xml"] = d
+        print(f"  [vcb_xml] {len(d)} tiền tệ, thời điểm {when}, USD={d.get('USD')}")
+        if not d:
+            warns.append("vcb_xml: đọc được nhưng không có dòng Exrate")
+    except Exception as e:
+        warns.append(f"vcb_xml: LỖI {type(e).__name__} {e}")
+        print(f"  [vcb_xml] LỖI {type(e).__name__}: {e}")
+
+    key = os.environ.get("VAPI_KEY")
+    try:
         if not key:
             j, _, _, _ = fetch(["https://vapi.vnappmob.com/api/request_api_key?scope=exchange_rate"])
             key = j["results"] if isinstance(j, dict) else j
-        for bank in VN_BANKS:
+    except Exception as e:
+        warns.append(f"vapi: không xin được key: {type(e).__name__} {e}")
+        print(f"  [vapi] không xin được key: {e}")
+        return out, warns
+    for bank in VN_BANKS:
+        try:
             r = requests.get(f"https://vapi.vnappmob.com/api/v2/exchange_rate/{bank}",
                              headers={**HEADERS, "Authorization": f"Bearer {key}"}, timeout=TIMEOUT)
+            print(f"  [vapi/{bank}] HTTP {r.status_code}, đầu phản hồi: {r.text[:200]!r}")
             r.raise_for_status()
-            out[bank] = {x["currency"]: x for x in r.json()["results"]}
-    except Exception as e:
-        print(f"  (không lấy được vapi.vnappmob.com: {status_of(e)} {e})")
-    return out
+            res = r.json().get("results", [])
+            print(f"  [vapi/{bank}] {len(res)} dòng, mã: {[x.get('currency') for x in res][:30]}")
+            out["vapi_" + bank] = {x["currency"]: {
+                "buy_cash": x.get("buy_cash", x.get("buy")), "buy_transfer": x.get("buy_transfer"),
+                "sell": x.get("sell")} for x in res if x.get("currency")}
+        except Exception as e:
+            warns.append(f"vapi/{bank}: LỖI {type(e).__name__} {e}")
+            print(f"  [vapi/{bank}] LỖI {type(e).__name__}: {e}")
+    return out, warns
 
 
 # ----------------------------- CHẠY CHÍNH -----------------------------
@@ -319,32 +386,43 @@ def main():
 
     # ---- BƯỚC MỚI: quy đổi ra VND + nguồn Việt Nam ----
     df_vnd_conv, ref, warns = build_vnd_table(all_rates, LOGI_CODES)
-    vn = fetch_vn_banks()
+    med = df_vnd_conv.set_index("ma")["trung_vi_VND"].to_dict() if not df_vnd_conv.empty else {}
+    vn, vn_warns = fetch_vn_banks()
+    warns += vn_warns
     vn_rows = []
     for c in LOGI_CODES:
-        v, s = vn.get("vcb", {}).get(c), vn.get("sbv", {}).get(c)
-        if v or s:
-            vn_rows.append({
-                "ma": c,
-                "VCB_mua_tien_mat": v.get("buy_cash") if v else None,
-                "VCB_mua_chuyen_khoan": v.get("buy_transfer") if v else None,   # ứng viên tỷ giá hải quan (NĐ 252/2026)
-                "VCB_ban": v.get("sell") if v else None,
-                "SBV_mua": s.get("buy") if s else None,
-                "SBV_ban": s.get("sell") if s else None,
-            })
+        row = {"ma": c, "trung_vi_API_VND": med.get(c)}
+        for src, d in vn.items():
+            rec = d.get(c)
+            if not rec:
+                continue
+            mua = rec.get("buy_transfer") or rec.get("buy_cash")     # ưu tiên mua chuyển khoản
+            row[f"{src}_mua_tien_mat"] = rec.get("buy_cash")
+            row[f"{src}_mua_chuyen_khoan"] = rec.get("buy_transfer")
+            row[f"{src}_ban"] = rec.get("sell")
+            m = med.get(c)
+            if mua and m:
+                dev = (mua - m) / m * 100
+                row[f"{src}_lech_%"] = round(dev, 3)
+                ok = abs(dev) <= 3 and (not rec.get("sell") or rec["sell"] >= mua)
+                row[f"{src}_hop_le"] = "OK" if ok else "SAI"
+                if not ok:
+                    warns.append(f"{src} {c}: mua={mua}, bán={rec.get('sell')} lệch {dev:.1f}% so với trung vị -> KHÔNG TIN")
+            else:
+                row[f"{src}_hop_le"] = "thiếu số"
+        vn_rows.append(row)
+    for src in vn:
+        if "USD" not in vn[src]:
+            warns.append(f"{src}: không có USD")
     df_vn = pd.DataFrame(vn_rows)
-    if not df_vn.empty and not df_vnd_conv.empty:       # so VCB với trung vị các API
-        m = df_vnd_conv.set_index("ma").get("trung_vi_VND")
-        df_vn["lech_VCB_ck_vs_trung_vi_%"] = [
-            round((r.VCB_mua_chuyen_khoan - m[r.ma]) / m[r.ma] * 100, 3)
-            if r.ma in m.index and pd.notna(r.VCB_mua_chuyen_khoan) else None
-            for r in df_vn.itertuples()]
+    if len(df_vn.columns) <= 2:
+        df_vn = pd.DataFrame()
     if not vn:
-        warns.append("Không lấy được SBV/Vietcombank (vapi.vnappmob.com)")
+        warns.append("Không lấy được nguồn Việt Nam nào")
     print(f"\n== QUY ĐỔI VND (VND/USD tham chiếu = {ref}) ==")
     print(df_vnd_conv.to_string(index=False))
     if not df_vn.empty:
-        print("\n== SBV / VIETCOMBANK ==")
+        print("\n== NGUỒN VIỆT NAM (vcb_xml, vapi_vcb, vapi_sbv) ==")
         print(df_vn.to_string(index=False))
     print("\n== CẢNH BÁO ==", *(warns or ["không có"]), sep="\n  ")
 

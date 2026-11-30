@@ -33,6 +33,7 @@ jobs:
       - name: Chạy scan_nhtw.py
         env:
           ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+          SBV_API_KEY: ${{ secrets.SBV_API_KEY }}
           SBV_USD_VND: ${{ inputs.sbv_usd_vnd }}
         run: python scan_nhtw.py
 

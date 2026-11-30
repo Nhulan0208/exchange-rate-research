@@ -1,0 +1,177 @@
+{
+ "quet_luc_UTC": "2026-11-30T04:40:03.101824+00:00",
+ "usd_vnd_sbv": null,
+ "canh_bao": [
+  "Chưa có SBV_USD_VND nên chưa tính VND; đặt biến môi trường rồi chạy lại"
+ ],
+ "rows": [
+  {
+   "ma": "USD",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 1.0,
+   "so_NHTW": 8,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "CNY",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 6.654376,
+   "so_NHTW": 7,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "EUR",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 0.912466,
+   "so_NHTW": 6,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "JPY",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 159.463582,
+   "so_NHTW": 8,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "KRW",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 1334.900064,
+   "so_NHTW": 7,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "THB",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 33.929954,
+   "so_NHTW": 6,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "SGD",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 1.289635,
+   "so_NHTW": 6,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "MYR",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 4.122479,
+   "so_NHTW": 5,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "IDR",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 18378.050561,
+   "so_NHTW": 5,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "INR",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 92.942627,
+   "so_NHTW": 6,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "HKD",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 7.82938,
+   "so_NHTW": 6,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "TWD",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 32.97,
+   "so_NHTW": 3,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "GBP",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 0.762517,
+   "so_NHTW": 7,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "AUD",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 1.500673,
+   "so_NHTW": 7,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "CAD",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 1.424478,
+   "so_NHTW": 7,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "AED",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 3.672551,
+   "so_NHTW": 4,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "SAR",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 3.750724,
+   "so_NHTW": 4,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "PHP",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 63.71384,
+   "so_NHTW": 4,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "RUB",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 82.17592,
+   "so_NHTW": 3,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "KHR",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 4079.034954,
+   "so_NHTW": 2,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  },
+  {
+   "ma": "LAK",
+   "so_don_vi_tren_1USD_trung_vi_NHTW": 22516.022099,
+   "so_NHTW": 1,
+   "VND_tren_1_don_vi": null,
+   "nguon_USD_VND": "chưa nhập SBV_USD_VND",
+   "thoi_diem_quet_UTC": "2026-11-30 04:40"
+  }
+ ]
+}

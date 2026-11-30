@@ -2,7 +2,7 @@ import json
 import unittest
 from datetime import datetime, timezone
 
-from scan_nhtw import parse_boc, parse_norges, parse_sbv
+from scan_nhtw import parse_boc, parse_norges, parse_sbv, parse_nbc, parse_bol
 
 
 TODAY = datetime.now(timezone.utc).date().isoformat()
@@ -44,6 +44,40 @@ class ParserTests(unittest.TestCase):
         }
         with self.assertRaises(ValueError):
             parse_sbv([json.dumps(payload).encode("utf-8")])
+
+
+    def test_nbc_parser_uses_published_middle_usd_khr_rate(self):
+        payload = {
+            "bank": "nbc", "rate_date": TODAY,
+            "rates": [
+                {"base": "USD", "quote": "KHR", "type": "buy", "value": 4050, "derived": False},
+                {"base": "USD", "quote": "KHR", "type": "middle", "value": 4060, "derived": False},
+                {"base": "USD", "quote": "KHR", "type": "sell", "value": 4070, "derived": False},
+            ],
+        }
+        parsed = parse_nbc([json.dumps(payload).encode("utf-8")])
+        self.assertEqual(parsed.per_usd["KHR"], 4060)
+        self.assertEqual(parsed.as_of, TODAY)
+
+    def test_nbc_parser_rejects_derived_middle_rate(self):
+        payload = {
+            "bank": "nbc", "rate_date": TODAY,
+            "rates": [{"base": "USD", "quote": "KHR", "type": "middle", "value": 4060, "derived": True}],
+        }
+        with self.assertRaises(ValueError):
+            parse_nbc([json.dumps(payload).encode("utf-8")])
+
+    def test_bol_parser_uses_mean_of_published_buy_and_sell(self):
+        payload = {
+            "bank": "bol", "rate_date": TODAY,
+            "rates": [
+                {"base": "USD", "quote": "LAK", "type": "buy", "value": 22482, "derived": False},
+                {"base": "USD", "quote": "LAK", "type": "sell", "value": 22705, "derived": False},
+            ],
+        }
+        parsed = parse_bol([json.dumps(payload).encode("utf-8")])
+        self.assertAlmostEqual(parsed.per_usd["LAK"], (22482 + 22705) / 2)
+        self.assertEqual(parsed.as_of, TODAY)
 
     def test_norges_sdmx_headers_and_unit_multiplier(self):
         csv_text = (

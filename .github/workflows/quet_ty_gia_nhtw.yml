@@ -1,6 +1,7 @@
 name: Quet ty gia NHTW
 
 on:
+  pull_request:
   schedule:
     - cron: "0 4 * * *"        # 04:00 UTC mỗi ngày
   workflow_dispatch:           # chạy tay từ tab Actions
@@ -26,6 +27,9 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      - name: Kiểm thử parser
+        run: python -m unittest discover -s tests -v
+
       - name: Chạy scan_nhtw.py
         env:
           ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
@@ -40,6 +44,7 @@ jobs:
             so_sanh_nhtw.xlsx
             ty_gia_nhtw.csv
             ty_gia_nhtw.json
+            raw/
 
       - name: Lưu lịch sử vào repo
         run: |

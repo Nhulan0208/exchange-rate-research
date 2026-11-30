@@ -1,57 +1,82 @@
 """
-Quét và so sánh các API tỷ giá (Exchange Rate).
-Kết quả: in ra màn hình + ghi file so_sanh_api.xlsx (nhiều sheet).
+Quét, so sánh API tỷ giá và quy đổi ra VND cho logistics Việt Nam - các nước.
+
+Yêu cầu gốc: nền tảng cung cấp API tỷ giá từ ngân hàng trung ương (NHTW) các nước.
+Bản này làm 5 việc:
+  1. So sánh các API (độ trễ, số tiền tệ, có VND, lịch sử, độ lệch).
+  2. Quy đổi VND/1 đơn vị ngoại tệ cho các tiền tệ logistics.
+  3. Tầng NHTW: tỷ giá theo từng NHTW của Frankfurter + NHTW phát hành từng tiền tệ.
+  4. Tầng Việt Nam: Vietcombank (XML) -> ứng viên tỷ giá hải quan (mua chuyển khoản).
+  5. Ghi danh sách "cho_chay_sau": nguồn chưa lấy được, để xử lý ở lần sau.
 
 Chạy: python scan.py
-Tùy chọn: đặt biến môi trường OXR_API_KEY để thêm Open Exchange Rates.
+Biến môi trường tùy chọn (key): OXR_API_KEY, CURRENCYLAYER_API_KEY, FASTFOREX_API_KEY
+Kết quả: so_sanh_api.xlsx, ty_gia_VND_chot.csv/.json, lich_su/ty_gia_chot_<thời điểm>.csv
 """
+import json
 import os
-import time
 import statistics
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 import pandas as pd
 import requests
 
 TIMEOUT = 20
-HEADERS = {"User-Agent": "exchange-rate-research/1.0"}
+HEADERS = {"User-Agent": "exchange-rate-research/2.0"}
 OUTPUT_FILE = "so_sanh_api.xlsx"
-HIST_DATE = "2020-01-02"                       # ngày dùng để thử dữ liệu lịch sử
-CHECK_CODES = ["VND", "EUR", "JPY", "GBP", "CNY"]  # các cặp dùng để so sánh chéo
-CRYPTO_SOURCES = {"CM", "ESTV", "JVCEA"}       # nguồn crypto trong Frankfurter v2
+HIST_DATE = "2025-01-02"        # fawazahmed0 chỉ có lịch sử từ 2024-03, nên không dùng 2020
+CHECK_CODES = ["VND", "EUR", "JPY", "GBP", "CNY"]
+CRYPTO_SOURCES = {"CM", "ESTV", "JVCEA"}
 METALS = {"XAU", "XAG", "XPT", "XPD"}
+
 # Tiền tệ logistics Việt Nam - các nước (quy đổi ra VND)
 LOGI_CODES = ["USD", "CNY", "EUR", "JPY", "KRW", "THB", "SGD", "MYR", "IDR", "INR", "HKD",
               "TWD", "GBP", "AUD", "CAD", "AED", "SAR", "PHP", "RUB", "KHR", "LAK"]
-VN_BANKS = ["sbv", "vcb"]                      # vapi.vnappmob.com: SBV + Vietcombank
-WARN_PCT = 1.0                                 # cảnh báo nếu lệch > 1% so với trung vị
+NHTW_TEN = {"KRW": "Bank of Korea", "TWD": "Central Bank of the Republic of China (Taiwan)",
+            "AED": "Central Bank of the UAE", "LAK": "Bank of the Lao PDR",
+            "VND": "Ngân hàng Nhà nước Việt Nam (SBV)", "USD": "Federal Reserve"}
+CCY_QUOC_GIA = {"USD": {"US"}, "CNY": {"CN"}, "EUR": {"EU", "DE", "IT", "FR", "ES", "NL", "HR"},
+                "JPY": {"JP"}, "KRW": {"KR"}, "THB": {"TH"}, "SGD": {"SG"}, "MYR": {"MY"}, "IDR": {"ID"},
+                "INR": {"IN"}, "HKD": {"HK"}, "TWD": {"TW"}, "GBP": {"GB"}, "AUD": {"AU"}, "CAD": {"CA"},
+                "AED": {"AE"}, "SAR": {"SA"}, "PHP": {"PH"}, "RUB": {"RU"}, "KHR": {"KH"}, "LAK": {"LA"},
+                "VND": {"VN"}}
+# Nguồn trong Frankfurter KHÔNG phải ngân hàng trung ương (hải quan, kho bạc, crypto, tổ chức quốc tế)
+NGUON_KHONG_PHAI_NHTW = {"CM", "ESTV", "JVCEA", "HMRC", "UST", "CBIC", "JPC", "INFOREURO", "BIS", "IMF"}
+VCB_XML_URL = "https://portal.vietcombank.com.vn/Usercontrols/TVPortal.TyGia/pXML.aspx"
+WARN_PCT = 1.0                  # cảnh báo nếu một API lệch > 1% so với trung vị
+VCB_MID_PCT = 1.5               # trung điểm mua-bán của VCB phải lệch <= 1,5% so với trung vị
+NHTW_PCT = 2.0                  # cảnh báo nếu một NHTW lệch > 2% so với trung vị của các NHTW
 
 
 @dataclass
 class Parsed:
-    rates: dict = field(default_factory=dict)  # mã tiền -> số đơn vị tiền đó cho 1 USD
-    total_codes: int = 0                       # tổng số mã trả về (gồm cả crypto nếu có)
-    fiat_codes: int | None = None              # số tiền pháp định (None nếu không tách được)
-    as_of: str = ""                            # ngày của dữ liệu
+    rates: dict = field(default_factory=dict)      # mã -> số đơn vị tiền đó cho 1 USD
+    total_codes: int = 0
+    fiat_codes: int | None = None
+    as_of: str = ""
     vnd_providers: list = field(default_factory=list)
+    providers: dict = field(default_factory=dict)  # mã -> danh sách NHTW (chỉ Frankfurter v2)
 
 
 # ----------------------------- PARSERS -----------------------------
 
 def parse_frankfurter_v2(j):
-    """v2 trả về LIST: [{date, base, quote, rate, providers:[{key,date,rate,excluded?}]}]"""
+    """v2 trả LIST: [{date, base, quote, rate, providers:[{key,date,rate,excluded?}]}]"""
     p = Parsed(total_codes=len(j))
     dates = []
     for item in j:
         quote = item["quote"]
         provs = item.get("providers") or []
         keys = {x.get("key") for x in provs}
-        if keys and keys <= CRYPTO_SOURCES:    # crypto -> bỏ khỏi danh sách tiền pháp định
+        if keys and keys <= CRYPTO_SOURCES:
             continue
         if quote in METALS:
             continue
         p.rates[quote] = item["rate"]
+        p.providers[quote] = provs
         dates.append(item.get("date", ""))
         if quote == "VND":
             p.vnd_providers = provs
@@ -85,7 +110,7 @@ def parse_oxr(j):
 
 
 def parse_currencylayer(j):
-    """currencylayer: {"success":true,"timestamp":..,"source":"USD","quotes":{"USDVND":25850,...}}.
+    """{"success":true,"timestamp":..,"source":"USD","quotes":{"USDVND":25850,...}}.
     Lỗi vẫn trả HTTP 200 với success=false nên phải kiểm tra thủ công."""
     if not j.get("success", False):
         err = j.get("error", {})
@@ -99,7 +124,7 @@ def parse_currencylayer(j):
 
 
 def parse_fastforex(j):
-    """fastforex /fetch-all: {"base":"USD","results":{"EUR":0.91,...},"updated":"...","ms":4}"""
+    """/fetch-all: {"base":"USD","results":{"EUR":0.91,...},"updated":"...","ms":4}"""
     if "results" not in j:
         raise ValueError(f"fastforex lỗi: {str(j)[:120]}")
     rates = {k: v for k, v in j["results"].items() if isinstance(v, (int, float))}
@@ -121,11 +146,10 @@ def parse_ecb_xml(text):
 
 
 # ----------------------------- DANH SÁCH API -----------------------------
-# Thêm API mới: copy một khối dict, đổi url + parse.
 APIS = [
     {
         "name": "Frankfurter v2 (tổng hợp NHTW)",
-        "nhom": "Tổng hợp - không cần key",
+        "nhom": "NHTW tổng hợp - không cần key",
         "nguon": "Tổng hợp từ nhiều ngân hàng trung ương (theo frankfurter.dev)",
         "urls": ["https://api.frankfurter.dev/v2/rates?base=USD&expand=providers"],
         "hist": "https://api.frankfurter.dev/v2/rates?base=USD&date={date}",
@@ -133,7 +157,7 @@ APIS = [
     },
     {
         "name": "Frankfurter v1 (ECB)",
-        "nhom": "Tổng hợp - không cần key",
+        "nhom": "NHTW - không cần key",
         "nguon": "ECB",
         "urls": ["https://api.frankfurter.dev/v1/latest?base=USD"],
         "hist": "https://api.frankfurter.dev/v1/{date}?base=USD",
@@ -141,7 +165,7 @@ APIS = [
     },
     {
         "name": "ECB trực tiếp (XML)",
-        "nhom": "Ngân hàng trung ương - không cần key",
+        "nhom": "NHTW - không cần key",
         "nguon": "ECB (tỷ giá tham chiếu theo EUR, đã quy đổi sang USD)",
         "urls": ["https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"],
         "hist": None,
@@ -150,7 +174,7 @@ APIS = [
     },
     {
         "name": "fawazahmed0/exchange-api",
-        "nhom": "Mã nguồn mở - không cần key",
+        "nhom": "Thương mại/mã nguồn mở - không cần key",
         "nguon": "Tổng hợp mid-market tham khảo, KHÔNG phải ngân hàng trung ương",
         "urls": [
             "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json",
@@ -161,7 +185,7 @@ APIS = [
     },
     {
         "name": "open.er-api.com",
-        "nhom": "Tổng hợp - không cần key",
+        "nhom": "Thương mại - không cần key",
         "nguon": "Chưa rõ - cần đọc trang methodology của nhà cung cấp",
         "urls": ["https://open.er-api.com/v6/latest/USD"],
         "hist": None,
@@ -169,7 +193,7 @@ APIS = [
     },
     {
         "name": "Open Exchange Rates",
-        "nhom": "Tổng hợp - cần key",
+        "nhom": "Thương mại - cần key",
         "nguon": "Chưa rõ - cần đọc trang tài liệu của nhà cung cấp",
         "key_env": "OXR_API_KEY",
         "urls": ["https://openexchangerates.org/api/latest.json?app_id={key}"],
@@ -178,19 +202,19 @@ APIS = [
     },
     {
         "name": "currencylayer (gói Free)",
-        "nhom": "Tổng hợp - cần key",
-        "nguon": "Tổng hợp thương mại (apilayer), KHÔNG phải ngân hàng trung ương; gói Free: 100 lượt/tháng, cập nhật theo ngày",
+        "nhom": "Thương mại - cần key",
+        "nguon": "Tổng hợp thương mại (apilayer), KHÔNG phải NHTW; gói Free: 100 lượt/tháng, cập nhật theo ngày",
         "key_env": "CURRENCYLAYER_API_KEY",
-        "urls": ["http://api.currencylayer.com/live?access_key={key}&source=USD"],   # gói Free chỉ có HTTP
-        "hist": None,                                                                 # gói Free không có lịch sử
+        "urls": ["http://api.currencylayer.com/live?access_key={key}&source=USD"],  # gói Free chỉ có HTTP
+        "hist": None,
         "parse": parse_currencylayer,
     },
     {
         "name": "FastForex (dùng thử)",
-        "nhom": "Tổng hợp - cần key",
-        "nguon": "Tổng hợp thương mại (fastforex.io), KHÔNG phải ngân hàng trung ương; đang dùng thử 7 ngày",
+        "nhom": "Thương mại - cần key",
+        "nguon": "Tổng hợp thương mại (fastforex.io), KHÔNG phải NHTW; đang dùng thử 7 ngày",
         "key_env": "FASTFOREX_API_KEY",
-        "key_header": "X-API-Key",                     # gửi key bằng header, không để trong URL
+        "key_header": "X-API-Key",
         "urls": ["https://api.fastforex.io/fetch-all?from=USD"],
         "hist": "https://api.fastforex.io/historical?date={date}&from=USD",
         "parse": parse_fastforex,
@@ -237,7 +261,7 @@ def check_history(api, key):
 
 
 def check_frankfurter_providers():
-    """Lấy danh sách nhà cung cấp của Frankfurter, tìm xem có Việt Nam không."""
+    """Danh sách nhà cung cấp (NHTW) của Frankfurter; tìm xem có Việt Nam không."""
     try:
         data, _, _, _ = fetch(["https://api.frankfurter.dev/v2/providers"])
         df = pd.json_normalize(data if isinstance(data, list) else data.get("providers", data))
@@ -249,16 +273,31 @@ def check_frankfurter_providers():
         return pd.DataFrame(), pd.DataFrame()
 
 
+def tidy(df):
+    """Chuyển ô dạng list/dict thành chuỗi để ghi Excel."""
+    df = df.copy()
+    for c in df.columns:
+        df[c] = df[c].apply(lambda x: str(x) if isinstance(x, (list, dict)) else x)
+    return df
+
+
+def _num(x):
+    try:
+        return float(str(x).replace(",", "").strip())
+    except Exception:
+        return None
+
+
+# ----------------------------- QUY ĐỔI VND -----------------------------
+
 def build_vnd_table(all_rates, codes):
-    """all_rates: {tên_api: {mã: số đơn vị mã đó cho 1 USD}}.
-    Trả về (DataFrame VND/1 đơn vị, VND/USD tham chiếu, danh sách cảnh báo).
+    """all_rates: {api: {mã: số đơn vị mã đó/1 USD}} -> (DataFrame VND/1 đơn vị, VND/USD tham chiếu, cảnh báo).
     API không có VND (ECB) được tính chéo qua VND/USD tham chiếu = trung vị các API có VND."""
     vnd_usd = [r["VND"] for r in all_rates.values() if r.get("VND")]
-    warns = []
     if not vnd_usd:
         return pd.DataFrame(), None, ["Không API nào có VND"]
     ref = statistics.median(vnd_usd)
-    rows = []
+    warns, rows = [], []
     for c in codes:
         row = {"ma": c}
         vals = []
@@ -278,18 +317,63 @@ def build_vnd_table(all_rates, codes):
     return pd.DataFrame(rows), ref, warns
 
 
-def _num(x):
-    try:
-        return float(str(x).replace(",", "").strip())
-    except Exception:
-        return None
+# ----------------------------- TẦNG NHTW -----------------------------
 
+def build_nguon_goc(df_prov, codes):
+    """Với mỗi tiền tệ: các nhà cung cấp của đúng quốc gia đó (hoặc phát hành theo tiền đó) trong Frankfurter.
+    Chỉ tính là 'có NHTW' khi có nguồn không thuộc nhóm hải quan/kho bạc/crypto/tổ chức quốc tế."""
+    rows, missing = [], []
+    today = datetime.now(timezone.utc).date()
+    for c in codes + ["VND"]:
+        qg = CCY_QUOC_GIA.get(c, set())
+        m = df_prov[df_prov["country_code"].isin(qg) | (df_prov["pivot_currency"] == c)] if not df_prov.empty else pd.DataFrame()
+        found_cb = False
+        for _, r in m.iterrows():
+            la_nhtw = r["key"] not in NGUON_KHONG_PHAI_NHTW
+            found_cb = found_cb or la_nhtw
+            try:
+                tuoi = (today - pd.to_datetime(r["end_date"]).date()).days
+            except Exception:
+                tuoi = None
+            rows.append({"ma": c, "nhtw_key": r["key"], "nhtw_ten": r["name"], "quoc_gia": r["country_code"],
+                         "la_NHTW": la_nhtw, "loai_ty_gia": r["rate_type"], "tan_suat": r["publish_cadence"],
+                         "ngay_cuoi": r["end_date"], "tuoi_du_lieu_ngay": tuoi,
+                         "link_du_lieu_goc": r["data_url"]})
+        if not found_cb:
+            rows.append({"ma": c, "nhtw_key": None, "nhtw_ten": NHTW_TEN.get(c, ""), "la_NHTW": None,
+                         "ghi_chu": "KHÔNG CÓ trong Frankfurter"})
+            missing.append(c)
+    return pd.DataFrame(rows), missing
+
+
+def build_nhtw_layer(frank_prov, df_prov, codes):
+    """Tỷ giá theo từng NHTW (từ Frankfurter v2 expand=providers): mã, NHTW, ngày, X/USD, loại trừ, độ lệch."""
+    names = {}
+    if not df_prov.empty:
+        names = {r["key"]: (r["name"], r["country_code"]) for _, r in df_prov.iterrows()}
+    rows, warns = [], []
+    for c in codes:
+        provs = frank_prov.get(c) or []
+        good = [p["rate"] for p in provs if p.get("rate") and not p.get("excluded")]
+        med = statistics.median(good) if good else None
+        for p in provs:
+            k = p.get("key")
+            dev = (p["rate"] - med) / med * 100 if med and p.get("rate") else None
+            rows.append({"ma": c, "nhtw_key": k, "nhtw_ten": names.get(k, ("", ""))[0],
+                         "quoc_gia": names.get(k, ("", ""))[1], "ngay": p.get("date"),
+                         "so_don_vi_tren_1USD": p.get("rate"), "bi_loai": bool(p.get("excluded", False)),
+                         "lech_vs_trung_vi_NHTW_%": round(dev, 3) if dev is not None else None})
+            if dev is not None and abs(dev) > NHTW_PCT and not p.get("excluded"):
+                warns.append(f"NHTW {k} {c}: lệch {dev:.1f}% so với trung vị các NHTW nhưng vẫn vào phép tính")
+    return pd.DataFrame(rows), warns
+
+
+# ----------------------------- TẦNG VIỆT NAM (VIETCOMBANK) -----------------------------
 
 def fetch_vcb_xml():
-    """Trang XML công khai của Vietcombank (chưa có tài liệu chính thức). Trả (dict, thời điểm)."""
-    url = "https://portal.vietcombank.com.vn/Usercontrols/TVPortal.TyGia/pXML.aspx"
-    r = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
-    print(f"  [vcb_xml] HTTP {r.status_code}, {len(r.content)} byte, đầu file: {r.text[:200]!r}")
+    """Trang XML công khai của Vietcombank (không có cam kết hỗ trợ). Trả (dict, thời điểm)."""
+    r = requests.get(VCB_XML_URL, headers=HEADERS, timeout=TIMEOUT)
+    print(f"  [vcb_xml] HTTP {r.status_code}, {len(r.content)} byte")
     r.raise_for_status()
     root = ET.fromstring(r.content)
     out = {}
@@ -300,191 +384,215 @@ def fetch_vcb_xml():
     return out, root.findtext("DateTime")
 
 
-def fetch_vn_banks():
-    """Nguồn Việt Nam: vcb_xml (Vietcombank), vcb và sbv (vapi.vnappmob.com). Mỗi nguồn gọi riêng,
-    in chẩn đoán chi tiết. Trả (dict nguồn -> {mã: {buy_cash, buy_transfer, sell}}, cảnh báo)."""
-    out, warns = {}, []
-    try:
-        d, when = fetch_vcb_xml()
-        out["vcb_xml"] = d
-        print(f"  [vcb_xml] {len(d)} tiền tệ, thời điểm {when}, USD={d.get('USD')}")
-        if not d:
-            warns.append("vcb_xml: đọc được nhưng không có dòng Exrate")
-    except Exception as e:
-        warns.append(f"vcb_xml: LỖI {type(e).__name__} {e}")
-        print(f"  [vcb_xml] LỖI {type(e).__name__}: {e}")
+def build_vn_table(vcb, med, codes):
+    """So trung điểm mua-bán của VCB với trung vị các API (giá mua thấp hơn thị trường là bình thường)."""
+    rows, warns = [], []
+    for c in codes:
+        rec = vcb.get(c)
+        row = {"ma": c, "trung_vi_API_VND": med.get(c)}
+        if rec:
+            mua, ban = rec.get("buy_transfer"), rec.get("sell")
+            row.update({"vcb_mua_tien_mat": rec.get("buy_cash"), "vcb_mua_chuyen_khoan": mua, "vcb_ban": ban})
+            m = med.get(c)
+            if mua and m:
+                mid = (mua + ban) / 2 if ban else mua
+                dev = (mid - m) / m * 100
+                row["vcb_lech_trung_diem_%"] = round(dev, 3)
+                ok = abs(dev) <= VCB_MID_PCT and (not ban or ban >= mua)
+                row["vcb_hop_le"] = "OK" if ok else "SAI"
+                if not ok:
+                    warns.append(f"vcb {c}: mua CK={mua}, bán={ban}, trung điểm lệch {dev:.1f}% -> KHÔNG TIN")
+            else:
+                row["vcb_hop_le"] = "thiếu số"
+        else:
+            row["vcb_hop_le"] = "VCB không niêm yết"
+        rows.append(row)
+    return pd.DataFrame(rows), warns
 
-    key = os.environ.get("VAPI_KEY")
-    try:
-        if not key:
-            j, _, _, _ = fetch(["https://vapi.vnappmob.com/api/request_api_key?scope=exchange_rate"])
-            key = j["results"] if isinstance(j, dict) else j
-    except Exception as e:
-        warns.append(f"vapi: không xin được key: {type(e).__name__} {e}")
-        print(f"  [vapi] không xin được key: {e}")
-        return out, warns
-    for bank in VN_BANKS:
-        try:
-            r = requests.get(f"https://vapi.vnappmob.com/api/v2/exchange_rate/{bank}",
-                             headers={**HEADERS, "Authorization": f"Bearer {key}"}, timeout=TIMEOUT)
-            print(f"  [vapi/{bank}] HTTP {r.status_code}, đầu phản hồi: {r.text[:200]!r}")
-            r.raise_for_status()
-            res = r.json().get("results", [])
-            print(f"  [vapi/{bank}] {len(res)} dòng, mã: {[x.get('currency') for x in res][:30]}")
-            out["vapi_" + bank] = {x["currency"]: {
-                "buy_cash": x.get("buy_cash", x.get("buy")), "buy_transfer": x.get("buy_transfer"),
-                "sell": x.get("sell")} for x in res if x.get("currency")}
-        except Exception as e:
-            warns.append(f"vapi/{bank}: LỖI {type(e).__name__} {e}")
-            print(f"  [vapi/{bank}] LỖI {type(e).__name__}: {e}")
-    return out, warns
+
+# ----------------------------- BẢNG CHỐT -----------------------------
+
+def build_final(f2_rates, df_vnd, df_vn, nhtw_count, now, vcb_time):
+    """Bảng đưa vào hệ thống: mỗi tiền tệ một dòng."""
+    med = df_vnd.set_index("ma")["trung_vi_VND"].to_dict() if not df_vnd.empty else {}
+    vn = df_vn.set_index("ma").to_dict("index") if not df_vn.empty else {}
+    f2_rates = {**f2_rates, "USD": 1.0}
+    f2_vnd = f2_rates.get("VND")
+    rows = []
+    for c in LOGI_CODES:
+        gia, nguon = None, None
+        if f2_vnd and f2_rates.get(c):
+            gia, nguon = f2_vnd / f2_rates[c], "Frankfurter v2 (tổng hợp NHTW)"
+        elif med.get(c):
+            gia, nguon = med[c], "trung vị các API (không có ở Frankfurter v2)"
+        v = vn.get(c, {})
+        ok = v.get("vcb_hop_le") == "OK"
+        rows.append({
+            "ma": c,
+            "gia_VND_tham_khao": round(gia, 4) if gia else None,
+            "nguon_gia": nguon,
+            "trung_vi_cac_API": med.get(c),
+            "lech_vs_trung_vi_%": round((gia - med[c]) / med[c] * 100, 3) if gia and med.get(c) else None,
+            "so_NHTW_trong_tinh_toan": nhtw_count.get(c),
+            "vcb_mua_chuyen_khoan": v.get("vcb_mua_chuyen_khoan") if ok else None,
+            "vcb_ban": v.get("vcb_ban") if ok else None,
+            "ung_vien_ty_gia_hai_quan": v.get("vcb_mua_chuyen_khoan") if ok else None,
+            "vcb_trang_thai": v.get("vcb_hop_le"),
+            "vcb_thoi_diem": vcb_time,
+            "thoi_diem_quet_UTC": now.strftime("%Y-%m-%d %H:%M"),
+        })
+    return pd.DataFrame(rows)
 
 
 # ----------------------------- CHẠY CHÍNH -----------------------------
 
 def main():
+    now = datetime.now(timezone.utc)
     rows, cross, vnd_rows = [], {}, []
-    all_rates = {}
+    all_rates, frank_prov = {}, {}
+    backlog = []                    # nguồn chưa lấy được -> chạy sau
 
     for api in APIS:
-        row = {
-            "api": api["name"],
-            "nhom": api["nhom"],
-            "nguon_theo_tai_lieu": api["nguon"],
-            "can_key": "có" if api.get("key_env") else "không",
-        }
+        row = {"api": api["name"], "nhom": api["nhom"], "nguon_theo_tai_lieu": api["nguon"],
+               "can_key": "có" if api.get("key_env") else "không"}
         key = os.environ.get(api["key_env"]) if api.get("key_env") else None
         if api.get("key_env") and not key:
             row["status"] = f"bỏ qua (thiếu {api['key_env']})"
             rows.append(row)
             print(f"- {api['name']}: bỏ qua, chưa có key")
+            backlog.append({"hang_muc": api["name"], "ly_do": f"thiếu {api['key_env']}",
+                            "huong_xu_ly": "đăng ký key, thêm vào GitHub Secrets rồi chạy lại"})
             continue
-
         try:
             urls = [u.format(key=key) for u in api["urls"]]
             data, ms, code, _ = fetch(urls, api.get("text", False), api_headers(api, key))
             res = api["parse"](data)
+            hist = check_history(api, key)
             row.update({
-                "status": code,
-                "latency_ms": ms,
-                "so_ma_tien_te": res.total_codes,
+                "status": code, "latency_ms": ms, "so_ma_tien_te": res.total_codes,
                 "so_tien_phap_dinh": res.fiat_codes if res.fiat_codes is not None else "không tách được",
-                "co_VND": "VND" in res.rates,
-                "VND_per_USD": res.rates.get("VND"),
-                "ngay_du_lieu": res.as_of,
-                "lich_su_" + HIST_DATE: check_history(api, key),
+                "co_VND": "VND" in res.rates, "VND_per_USD": res.rates.get("VND"),
+                "ngay_du_lieu": res.as_of, "lich_su_" + HIST_DATE: hist,
             })
+            if hist not in ("OK", "n/a"):
+                backlog.append({"hang_muc": f"{api['name']} - lịch sử", "ly_do": hist,
+                                "huong_xu_ly": "kiểm tra gói/key hoặc cú pháp ngày; không dùng làm nguồn lịch sử"})
             cross[api["name"]] = {c: res.rates.get(c) for c in CHECK_CODES}
             all_rates[api["name"]] = res.rates
+            if res.providers:
+                frank_prov = res.providers
             for p in res.vnd_providers:
-                vnd_rows.append({
-                    "nguon_NHTW": p.get("key"),
-                    "ngay": p.get("date"),
-                    "VND_per_USD": p.get("rate"),
-                    "bi_loai_khoi_tinh_toan": bool(p.get("excluded", False)),
-                })
+                vnd_rows.append({"nguon_NHTW": p.get("key"), "ngay": p.get("date"),
+                                 "VND_per_USD": p.get("rate"),
+                                 "bi_loai_khoi_tinh_toan": bool(p.get("excluded", False))})
             print(f"- {api['name']}: OK ({ms} ms, {res.total_codes} mã, VND={'có' if 'VND' in res.rates else 'không'})")
         except Exception as e:
             row["status"] = status_of(e)
-            print(f"- {api['name']}: {row['status']}")
+            print(f"- {api['name']}: {row['status']} {type(e).__name__}")
+            backlog.append({"hang_muc": api["name"], "ly_do": f"{row['status']} {str(e)[:80]}",
+                            "huong_xu_ly": "chạy lại; nếu vẫn lỗi, xem log và sửa parser/key"})
         rows.append(row)
         time.sleep(0.5)
 
     df_main = pd.DataFrame(rows)
 
-    # So sánh chéo: mỗi cặp so với trung vị của các API
+    # So sánh chéo 5 cặp
     df_cross = pd.DataFrame(cross).T
     df_dev = pd.DataFrame(index=df_cross.index)
     for c in CHECK_CODES:
-        vals = df_cross[c].dropna()
+        vals = df_cross[c].dropna() if c in df_cross else []
         if len(vals) >= 2:
             med = statistics.median(vals)
             df_dev[f"{c}_lech_%_so_voi_trung_vi"] = ((df_cross[c] - med) / med * 100).round(3)
     df_cross = df_cross.reset_index().rename(columns={"index": "api"})
     df_dev = df_dev.reset_index().rename(columns={"index": "api"})
 
-    df_vnd = pd.DataFrame(vnd_rows)
-    if not df_vnd.empty:
-        df_vnd = df_vnd.sort_values("VND_per_USD")
+    df_vnd_src = pd.DataFrame(vnd_rows)
+    if not df_vnd_src.empty:
+        df_vnd_src = df_vnd_src.sort_values("VND_per_USD")
 
-    # ---- BƯỚC MỚI: quy đổi ra VND + nguồn Việt Nam ----
-    df_vnd_conv, ref, warns = build_vnd_table(all_rates, LOGI_CODES)
-    med = df_vnd_conv.set_index("ma")["trung_vi_VND"].to_dict() if not df_vnd_conv.empty else {}
-    vn, vn_warns = fetch_vn_banks()
-    warns += vn_warns
-    vn_rows = []
-    for c in LOGI_CODES:
-        row = {"ma": c, "trung_vi_API_VND": med.get(c)}
-        for src, d in vn.items():
-            rec = d.get(c)
-            if not rec:
-                continue
-            mua = rec.get("buy_transfer") or rec.get("buy_cash")     # ưu tiên mua chuyển khoản
-            row[f"{src}_mua_tien_mat"] = rec.get("buy_cash")
-            row[f"{src}_mua_chuyen_khoan"] = rec.get("buy_transfer")
-            row[f"{src}_ban"] = rec.get("sell")
-            m = med.get(c)
-            if mua and m:
-                dev = (mua - m) / m * 100
-                row[f"{src}_lech_%"] = round(dev, 3)
-                ok = abs(dev) <= 3 and (not rec.get("sell") or rec["sell"] >= mua)
-                row[f"{src}_hop_le"] = "OK" if ok else "SAI"
-                if not ok:
-                    warns.append(f"{src} {c}: mua={mua}, bán={rec.get('sell')} lệch {dev:.1f}% so với trung vị -> KHÔNG TIN")
-            else:
-                row[f"{src}_hop_le"] = "thiếu số"
-        vn_rows.append(row)
-    for src in vn:
-        if "USD" not in vn[src]:
-            warns.append(f"{src}: không có USD")
-    df_vn = pd.DataFrame(vn_rows)
-    if len(df_vn.columns) <= 2:
-        df_vn = pd.DataFrame()
-    if not vn:
-        warns.append("Không lấy được nguồn Việt Nam nào")
-    print(f"\n== QUY ĐỔI VND (VND/USD tham chiếu = {ref}) ==")
-    print(df_vnd_conv.to_string(index=False))
-    if not df_vn.empty:
-        print("\n== NGUỒN VIỆT NAM (vcb_xml, vapi_vcb, vapi_sbv) ==")
-        print(df_vn.to_string(index=False))
-    print("\n== CẢNH BÁO ==", *(warns or ["không có"]), sep="\n  ")
+    # Quy đổi VND
+    df_vnd, ref, warns = build_vnd_table(all_rates, LOGI_CODES)
+    med = df_vnd.set_index("ma")["trung_vi_VND"].to_dict() if not df_vnd.empty else {}
 
-    print("\n== Nhà cung cấp của Frankfurter có Việt Nam/SBV không? ==")
+    # Tầng NHTW
     df_prov, df_prov_vn = check_frankfurter_providers()
-    if df_prov_vn.empty:
-        print("  Không thấy mục nào nhắc tới Việt Nam/SBV/VND trong danh sách nhà cung cấp.")
-    else:
-        print(df_prov_vn.to_string(index=False))
+    df_goc, missing_cb = (build_nguon_goc(df_prov, LOGI_CODES) if not df_prov.empty else (pd.DataFrame(), []))
+    df_nhtw, nhtw_warns = build_nhtw_layer(frank_prov, df_prov, LOGI_CODES)
+    warns += nhtw_warns
+    nhtw_count = ({c: int(((df_nhtw["ma"] == c) & (~df_nhtw["bi_loai"])).sum()) for c in LOGI_CODES}
+                  if not df_nhtw.empty else {})
+    for c in missing_cb:
+        backlog.append({"hang_muc": f"NHTW phát hành {c}: {NHTW_TEN.get(c, c)}",
+                        "ly_do": "không có trong danh sách nhà cung cấp của Frankfurter",
+                        "huong_xu_ly": "tích hợp trực tiếp API/cổng dữ liệu của ngân hàng này (chạy sau)"})
 
-    pd.set_option("display.width", 220)
-    pd.set_option("display.max_columns", 30)
-    print("\n== BẢNG SO SÁNH ==")
+    # Tầng Việt Nam
+    vcb, vcb_time = {}, None
+    try:
+        vcb, vcb_time = fetch_vcb_xml()
+        print(f"  [vcb_xml] {len(vcb)} tiền tệ, thời điểm {vcb_time}")
+        warns.append(f"THÔNG TIN: bảng Vietcombank (XML) có thời điểm {vcb_time}; "
+                     f"quét lúc {now:%Y-%m-%d %H:%M} UTC ({now:%A})")
+        if "USD" not in vcb:
+            warns.append("vcb_xml: không có USD")
+    except Exception as e:
+        print(f"  [vcb_xml] LỖI {type(e).__name__}: {e}")
+        warns.append(f"vcb_xml: LỖI {type(e).__name__} {str(e)[:100]}")
+        backlog.append({"hang_muc": "Vietcombank XML", "ly_do": f"{type(e).__name__}",
+                        "huong_xu_ly": "chạy lại; nếu vẫn lỗi, thử cách khác hoặc xin dịch vụ dữ liệu chính thức"})
+    df_vn, vn_warns = build_vn_table(vcb, med, LOGI_CODES)
+    warns += vn_warns
+    khong_niem_yet = [c for c in LOGI_CODES if vcb and c not in vcb]
+    if khong_niem_yet:
+        backlog.append({"hang_muc": "Tỷ giá hải quan: " + ", ".join(khong_niem_yet),
+                        "ly_do": "Vietcombank không niêm yết các tiền tệ này",
+                        "huong_xu_ly": "theo NĐ 252/2026 tính chéo theo tỷ giá SBV; cần nguồn SBV (chạy sau)"})
+    backlog.append({"hang_muc": "SBV - tỷ giá trung tâm VND/USD", "ly_do": "chưa có API xác nhận; Frankfurter không có SBV",
+                    "huong_xu_ly": "tìm cổng dữ liệu sbv.gov.vn hoặc xin dịch vụ dữ liệu chính thức (chạy sau)"})
+
+    # Bảng chốt
+    f2 = all_rates.get("Frankfurter v2 (tổng hợp NHTW)", {})
+    df_final = build_final(f2, df_vnd, df_vn, nhtw_count, now, vcb_time)
+    df_backlog = pd.DataFrame(backlog)
+
+    # In màn hình
+    pd.set_option("display.width", 240)
+    pd.set_option("display.max_columns", 40)
+    print("\n== BẢNG SO SÁNH ==");
     print(df_main.to_string(index=False))
-    print("\n== TỶ GIÁ (1 USD = ?) ==")
-    print(df_cross.to_string(index=False))
-    print("\n== ĐỘ LỆCH SO VỚI TRUNG VỊ (%) ==")
-    print(df_dev.to_string(index=False))
-    if not df_vnd.empty:
-        print("\n== NGUỒN CỦA VND TRONG FRANKFURTER V2 ==")
-        print(df_vnd.to_string(index=False))
+    print(f"\n== QUY ĐỔI VND (VND/USD tham chiếu = {ref}) ==")
+    print(df_vnd.to_string(index=False))
+    print("\n== VIỆT NAM (VCB) ==");
+    print(df_vn.to_string(index=False))
+    print("\n== BẢNG CHỐT ==");
+    print(df_final.to_string(index=False))
+    print("\n== CẢNH BÁO ==", *(warns or ["không có"]), sep="\n  ")
+    print("\n== CHO CHẠY SAU ==", *([f"{b['hang_muc']}: {b['ly_do']}" for b in backlog] or ["không có"]), sep="\n  ")
 
+    # Ghi file
     with pd.ExcelWriter(OUTPUT_FILE, engine="openpyxl") as xw:
-        df_main.to_excel(xw, sheet_name="so_sanh", index=False)
-        df_cross.to_excel(xw, sheet_name="ty_gia", index=False)
-        df_dev.to_excel(xw, sheet_name="do_lech", index=False)
-        df_vnd_conv.to_excel(xw, sheet_name="quy_doi_VND", index=False)
-        if not df_vn.empty:
-            df_vn.to_excel(xw, sheet_name="VN_SBV_VCB", index=False)
-        pd.DataFrame({"canh_bao": warns or ["không có"]}).to_excel(xw, sheet_name="canh_bao", index=False)
-        if not df_vnd.empty:
-            df_vnd.to_excel(xw, sheet_name="VND_nguon_frankfurter", index=False)
-        if not df_prov.empty:
-            df_prov.to_excel(xw, sheet_name="frankfurter_providers", index=False)
+        sheets = [("ty_gia_chot", df_final), ("so_sanh", df_main), ("ty_gia", df_cross), ("do_lech", df_dev),
+                  ("quy_doi_VND", df_vnd), ("VN_Vietcombank", df_vn), ("NHTW_theo_nuoc", df_nhtw),
+                  ("NHTW_phat_hanh", df_goc), ("VND_nguon_frankfurter", df_vnd_src),
+                  ("canh_bao", pd.DataFrame({"canh_bao": warns or ["không có"]})),
+                  ("cho_chay_sau", df_backlog), ("frankfurter_providers", df_prov)]
+        for name, df in sheets:
+            if df is not None and not df.empty:
+                tidy(df).to_excel(xw, sheet_name=name, index=False)
         for ws in xw.book.worksheets:
             for col in ws.columns:
                 width = max(len(str(c.value)) if c.value is not None else 0 for c in col)
                 ws.column_dimensions[col[0].column_letter].width = min(width + 2, 60)
-    print(f"\nĐã ghi file: {OUTPUT_FILE}")
+
+    df_final.to_csv("ty_gia_VND_chot.csv", index=False, encoding="utf-8-sig")
+    with open("ty_gia_VND_chot.json", "w", encoding="utf-8") as f:
+        json.dump({"quet_luc_UTC": now.isoformat(), "vnd_per_usd_tham_chieu": ref, "vcb_thoi_diem": vcb_time,
+                   "canh_bao": warns, "rows": json.loads(df_final.to_json(orient="records"))},
+                  f, ensure_ascii=False, indent=1)
+    os.makedirs("lich_su", exist_ok=True)
+    df_final.to_csv(f"lich_su/ty_gia_chot_{now:%Y%m%d_%H%M}.csv", index=False, encoding="utf-8-sig")
+    print(f"\nĐã ghi: {OUTPUT_FILE}, ty_gia_VND_chot.csv/.json, lich_su/")
 
 
 if __name__ == "__main__":

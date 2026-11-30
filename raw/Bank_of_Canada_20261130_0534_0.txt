@@ -1,0 +1,459 @@
+{
+    "terms": {
+        "url": "https://www.bankofcanada.ca/terms/"
+    },
+    "groupDetail": {
+        "label": "Daily exchange rates",
+        "description": "Daily average exchange rates for various foreign currencies currently or historically published by the Bank of Canada, representing the value of one unit of foreign currency expressed in Canadian dollars. These rates are typically published once each business day by 16:30 (ET). All Bank of Canada exchange rates are indicative rates only, obtained from averages of aggregated price quotes from financial institutions.",
+        "link": "https://www.bankofcanada.ca/?p=190892",
+        "metadata": {
+            "unit": "Canadian dollars per foreign currency unit",
+            "frequency": "Business daily"
+        }
+    },
+    "seriesDetail": {
+        "FXAUDCAD": {
+            "label": "AUD/CAD",
+            "description": "Daily average exchange rate of the Australian dollar in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Australian dollar",
+                "frequency": "Business daily"
+            }
+        },
+        "FXBRLCAD": {
+            "label": "BRL/CAD",
+            "description": "Daily average exchange rate of the Brazilian real in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Brazilian real",
+                "frequency": "Business daily"
+            }
+        },
+        "FXCNYCAD": {
+            "label": "CNY/CAD",
+            "description": "Daily average exchange rate of the Chinese renminbi in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Chinese renminbi",
+                "frequency": "Business daily"
+            }
+        },
+        "FXEURCAD": {
+            "label": "EUR/CAD",
+            "description": "Daily average exchange rate of the euro in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per euro",
+                "frequency": "Business daily"
+            }
+        },
+        "FXHKDCAD": {
+            "label": "HKD/CAD",
+            "description": "Daily average exchange rate of the Hong Kong dollar in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Hong Kong dollar",
+                "frequency": "Business daily"
+            }
+        },
+        "FXINRCAD": {
+            "label": "INR/CAD",
+            "description": "Daily average exchange rate of the Indian rupee in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Indian rupee",
+                "frequency": "Business daily"
+            }
+        },
+        "FXIDRCAD": {
+            "label": "IDR/CAD",
+            "description": "Daily average exchange rate of the Indonesian rupiah in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Indonesian rupiah",
+                "frequency": "Business daily"
+            }
+        },
+        "FXJPYCAD": {
+            "label": "JPY/CAD",
+            "description": "Daily average exchange rate of the Japanese yen in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Japanese yen",
+                "frequency": "Business daily"
+            }
+        },
+        "FXMYRCAD": {
+            "label": "MYR/CAD",
+            "description": "Daily average exchange rate of the Malaysian ringgit in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Malaysian ringgit",
+                "frequency": "Business daily"
+            }
+        },
+        "FXMXNCAD": {
+            "label": "MXN/CAD",
+            "description": "Daily average exchange rate of the Mexican peso in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Mexican peso",
+                "frequency": "Business daily"
+            }
+        },
+        "FXNZDCAD": {
+            "label": "NZD/CAD",
+            "description": "Daily average exchange rate of the New Zealand dollar in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per New Zealand dollar",
+                "frequency": "Business daily"
+            }
+        },
+        "FXNOKCAD": {
+            "label": "NOK/CAD",
+            "description": "Daily average exchange rate of the Norwegian krone in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Norwegian krone",
+                "frequency": "Business daily"
+            }
+        },
+        "FXPENCAD": {
+            "label": "PEN/CAD",
+            "description": "Daily average exchange rate of the Peruvian new sol in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Peruvian new sol",
+                "frequency": "Business daily"
+            }
+        },
+        "FXPLNCAD": {
+            "label": "PLN/CAD",
+            "description": "Daily average exchange rate of the Polish zloty in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Polish zloty",
+                "frequency": "Business daily"
+            }
+        },
+        "FXRUBCAD": {
+            "label": "RUB/CAD",
+            "description": "Daily average exchange rate — historical series of the Russian ruble in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Russian ruble",
+                "frequency": "Business daily"
+            }
+        },
+        "FXSARCAD": {
+            "label": "SAR/CAD",
+            "description": "Daily average exchange rate — historical series of the Saudi riyal in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Saudi riyal",
+                "frequency": "Business daily"
+            }
+        },
+        "FXSGDCAD": {
+            "label": "SGD/CAD",
+            "description": "Daily average exchange rate of the Singapore dollar in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Singapore dollar",
+                "frequency": "Business daily"
+            }
+        },
+        "FXZARCAD": {
+            "label": "ZAR/CAD",
+            "description": "Daily average exchange rate of the South African rand in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per South African rand",
+                "frequency": "Business daily"
+            }
+        },
+        "FXKRWCAD": {
+            "label": "KRW/CAD",
+            "description": "Daily average exchange rate of the South Korean won in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per South Korean won",
+                "frequency": "Business daily"
+            }
+        },
+        "FXSEKCAD": {
+            "label": "SEK/CAD",
+            "description": "Daily average exchange rate of the Swedish krona in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Swedish krona",
+                "frequency": "Business daily"
+            }
+        },
+        "FXCHFCAD": {
+            "label": "CHF/CAD",
+            "description": "Daily average exchange rate of the Swiss franc in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Swiss franc",
+                "frequency": "Business daily"
+            }
+        },
+        "FXTWDCAD": {
+            "label": "TWD/CAD",
+            "description": "Daily average exchange rate of the Taiwanese dollar in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Taiwanese dollar",
+                "frequency": "Business daily"
+            }
+        },
+        "FXTHBCAD": {
+            "label": "THB/CAD",
+            "description": "Daily average exchange rate of the Thai baht in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Thai baht",
+                "frequency": "Business daily"
+            }
+        },
+        "FXTRYCAD": {
+            "label": "TRY/CAD",
+            "description": "Daily average exchange rate of the Turkish lira in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Turkish lira",
+                "frequency": "Business daily"
+            }
+        },
+        "FXGBPCAD": {
+            "label": "GBP/CAD",
+            "description": "Daily average exchange rate of the UK pound sterling in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per UK pound sterling",
+                "frequency": "Business daily"
+            }
+        },
+        "FXUSDCAD": {
+            "label": "USD/CAD",
+            "description": "Daily average exchange rate of the US dollar in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per US dollar",
+                "frequency": "Business daily"
+            }
+        },
+        "FXVNDCAD": {
+            "label": "VND/CAD",
+            "description": "Daily average exchange rate — historical series of the Vietnamese dong in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per Vietnamese dong",
+                "frequency": "Business daily"
+            }
+        }
+    },
+    "observations": [
+        {
+            "d": "2019-12-31",
+            "FXVNDCAD": {
+                "v": "0.000056"
+            }
+        },
+        {
+            "d": "2026-11-27",
+            "FXAUDCAD": {
+                "v": "0.9472"
+            },
+            "FXBRLCAD": {
+                "v": "0.2573"
+            },
+            "FXCNYCAD": {
+                "v": "0.2141"
+            },
+            "FXEURCAD": {
+                "v": "1.5587"
+            },
+            "FXHKDCAD": {
+                "v": "0.1820"
+            },
+            "FXINRCAD": {
+                "v": "0.01532"
+            },
+            "FXIDRCAD": {
+                "v": "0.000078"
+            },
+            "FXJPYCAD": {
+                "v": "0.008930"
+            },
+            "FXMYRCAD": {
+                "v": "0.3456"
+            },
+            "FXMXNCAD": {
+                "v": "0.07252"
+            },
+            "FXNZDCAD": {
+                "v": "0.7789"
+            },
+            "FXNOKCAD": {
+                "v": "0.1455"
+            },
+            "FXPENCAD": {
+                "v": "0.4114"
+            },
+            "FXPLNCAD": {
+                "v": "0.3489"
+            },
+            "FXSGDCAD": {
+                "v": "1.1042"
+            },
+            "FXZARCAD": {
+                "v": "0.08199"
+            },
+            "FXKRWCAD": {
+                "v": "0.001068"
+            },
+            "FXSEKCAD": {
+                "v": "0.1389"
+            },
+            "FXCHFCAD": {
+                "v": "1.7041"
+            },
+            "FXTWDCAD": {
+                "v": "0.04319"
+            },
+            "FXTHBCAD": {
+                "v": "0.04198"
+            },
+            "FXTRYCAD": {
+                "v": "0.02810"
+            },
+            "FXGBPCAD": {
+                "v": "1.8669"
+            },
+            "FXUSDCAD": {
+                "v": "1.4247"
+            }
+        },
+        {
+            "d": "2026-04-30",
+            "FXRUBCAD": {
+                "v": "0.01819"
+            },
+            "FXSARCAD": {
+                "v": "0.3633"
+            }
+        }
+    ]
+}

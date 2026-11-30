@@ -46,37 +46,30 @@ class ParserTests(unittest.TestCase):
             parse_sbv([json.dumps(payload).encode("utf-8")])
 
 
-    def test_nbc_parser_uses_published_middle_usd_khr_rate(self):
+    def test_nbc_parser_accepts_published_reference_usd_khr_pair(self):
         payload = {
-            "bank": "nbc", "rate_date": TODAY,
-            "rates": [
-                {"base": "USD", "quote": "KHR", "type": "buy", "value": 4050, "derived": False},
-                {"base": "USD", "quote": "KHR", "type": "middle", "value": 4060, "derived": False},
-                {"base": "USD", "quote": "KHR", "type": "sell", "value": 4070, "derived": False},
-            ],
+            "bank": "nbc", "rate_date": TODAY, "source": "USD", "target": "KHR",
+            "rate": 4060, "rate_type": "reference", "derived": False,
         }
         parsed = parse_nbc([json.dumps(payload).encode("utf-8")])
         self.assertEqual(parsed.per_usd["KHR"], 4060)
         self.assertEqual(parsed.as_of, TODAY)
 
-    def test_nbc_parser_rejects_derived_middle_rate(self):
+    def test_nbc_parser_rejects_derived_pair(self):
         payload = {
-            "bank": "nbc", "rate_date": TODAY,
-            "rates": [{"base": "USD", "quote": "KHR", "type": "middle", "value": 4060, "derived": True}],
+            "bank": "nbc", "rate_date": TODAY, "source": "USD", "target": "KHR",
+            "rate": 4060, "rate_type": "reference", "derived": True,
         }
         with self.assertRaises(ValueError):
             parse_nbc([json.dumps(payload).encode("utf-8")])
 
-    def test_bol_parser_uses_mean_of_published_buy_and_sell(self):
+    def test_bol_parser_accepts_published_buy_usd_lak_pair(self):
         payload = {
-            "bank": "bol", "rate_date": TODAY,
-            "rates": [
-                {"base": "USD", "quote": "LAK", "type": "buy", "value": 22482, "derived": False},
-                {"base": "USD", "quote": "LAK", "type": "sell", "value": 22705, "derived": False},
-            ],
+            "bank": "bol", "rate_date": TODAY, "source": "USD", "target": "LAK",
+            "rate": 22466, "rate_type": "buy", "derived": False,
         }
         parsed = parse_bol([json.dumps(payload).encode("utf-8")])
-        self.assertAlmostEqual(parsed.per_usd["LAK"], (22482 + 22705) / 2)
+        self.assertEqual(parsed.per_usd["LAK"], 22466)
         self.assertEqual(parsed.as_of, TODAY)
 
     def test_norges_sdmx_headers_and_unit_multiplier(self):

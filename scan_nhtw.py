@@ -87,9 +87,40 @@ def parse_ecb(contents):
 
 
 def parse_boc(contents):
-    obs = json.loads(contents[0])["observations"][-1]
-    cad = {k[2:5]: float(v["v"]) for k, v in obs.items() if k.startswith("FX") and isinstance(v, dict)}
-    return from_local(cad, "CAD", obs.get("d", ""))
+    """
+    Bank of Canada series are CAD per one unit of foreign currency.
+    The group endpoint may return different latest dates per series, so select
+    the newest observation per series and reject observations older than 4 days.
+    """
+    payload = json.loads(contents[0])
+    observations = payload.get("observations") or []
+    latest = {}
+    for obs in observations:
+        day = str(obs.get("d", ""))[:10]
+        try:
+            obs_day = datetime.strptime(day, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        for key, value in obs.items():
+            if not (key.startswith("FX") and key.endswith("CAD") and isinstance(value, dict)):
+                continue
+            code = key[2:5]
+            rate = _f(value.get("v"))
+            if rate and rate > 0 and (code not in latest or day > latest[code][0]):
+                latest[code] = (day, rate)
+    if not latest:
+        return Parsed({}, "", "Bank of Canada: không có quan sát hợp lệ")
+    newest_day = max(day for day, _ in latest.values())
+    newest_date = datetime.strptime(newest_day, "%Y-%m-%d").date()
+    cutoff = datetime.now(timezone.utc).date() - timedelta(days=4)
+    cad_per_unit = {
+        code: rate for code, (day, rate) in latest.items()
+        if datetime.strptime(day, "%Y-%m-%d").date() >= cutoff
+    }
+    if "USD" not in cad_per_unit:
+        raise ValueError(f"Bank of Canada không có USD trong dữ liệu mới (ngày mới nhất {newest_day})")
+    return from_local(cad_per_unit, "CAD", newest_day,
+                     f"CAD trên 1 đơn vị ngoại tệ; loại {len(latest) - len(cad_per_unit)} series quá 4 ngày")
 
 
 def parse_nbp(contents):
@@ -146,11 +177,46 @@ def parse_bnm(contents):
 
 
 def parse_norges(contents):
-    df = pd.read_csv(io.StringIO(contents[0].decode("utf-8")))
-    nok = {}
-    for _, r in df.iterrows():
-        nok[r["BASE_CUR"]] = float(r["OBS_VALUE"]) / (10 ** int(r.get("UNIT_MULT", 0)))
-    return from_local(nok, "NOK", str(df["TIME_PERIOD"].max()))
+    """
+    Norges Bank SDMX-CSV uses decorated headers (e.g. BASE_CUR:Base Currency)
+    and decorated multiplier values (e.g. '2: Hundreds').
+    OBS_VALUE is quoted NOK per BASE_CUR, adjusted by UNIT_MULT.
+    """
+    df = pd.read_csv(io.StringIO(contents[0].decode("utf-8-sig")))
+    df.columns = [str(c).split(":", 1)[0].strip() for c in df.columns]
+    required = {"BASE_CUR", "TIME_PERIOD", "OBS_VALUE"}
+    if not required.issubset(df.columns):
+        raise ValueError(f"Norges Bank thiếu cột: {sorted(required - set(df.columns))}")
+    df["TIME_PERIOD"] = df["TIME_PERIOD"].astype(str).str[:10]
+    df["OBS_VALUE"] = pd.to_numeric(df["OBS_VALUE"], errors="coerce")
+    df = df.dropna(subset=["BASE_CUR", "TIME_PERIOD", "OBS_VALUE"])
+    if df.empty:
+        raise ValueError("Norges Bank không có dòng quan sát hợp lệ")
+    latest_by_currency = {}
+    cutoff = datetime.now(timezone.utc).date() - timedelta(days=4)
+    for _, row in df.iterrows():
+        code = str(row["BASE_CUR"]).split(":", 1)[0].strip()
+        day = str(row["TIME_PERIOD"])
+        try:
+            obs_day = datetime.strptime(day, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        if obs_day < cutoff:
+            continue
+        mult_raw = str(row.get("UNIT_MULT", "0")).split(":", 1)[0].strip()
+        try:
+            multiplier = int(float(mult_raw))
+        except (TypeError, ValueError):
+            multiplier = 0
+        value = float(row["OBS_VALUE"]) / (10 ** multiplier)
+        if value > 0 and (code not in latest_by_currency or day > latest_by_currency[code][0]):
+            latest_by_currency[code] = (day, value)
+    if "USD" not in latest_by_currency:
+        raise ValueError("Norges Bank không có USD trong dữ liệu mới tối đa 4 ngày")
+    nok = {code: value for code, (_, value) in latest_by_currency.items()}
+    newest_day = max(day for day, _ in latest_by_currency.values())
+    return from_local(nok, "NOK", newest_day,
+                      f"lọc dữ liệu tối đa 4 ngày; {len(nok)} đồng tiền")
 
 
 def _find_boj(node):
@@ -306,15 +372,17 @@ def main():
     sbv = float(os.environ["SBV_USD_VND"]) if os.environ.get("SBV_USD_VND") else None
     for c in LOGI_CODES:
         vals = {n: r[c] for n, r in rates.items() if r.get(c)} if c != "USD" else {}
-        prim = next((n for n in PRIMARY_ORDER if n in vals), None)
-        if prim:
-            chinh, nguon, ngay = vals[prim], prim, asof.get(prim, "")
-        elif c in PEG:
-            chinh, nguon, ngay = PEG[c][0], PEG[c][1], "cố định"
-        elif c == "USD":
-            chinh, nguon, ngay = 1.0, "tiền tệ gốc", ""
+        # AED/SAR: ưu tiên mức neo do chính CBUAE/SAMA công bố, không lấy nguồn thứ ba.
+        if c in PEG:
+            chinh, nguon, ngay = PEG[c][0], PEG[c][1], "neo chính thức"
         else:
-            chinh, nguon, ngay = None, None, ""
+            prim = next((n for n in PRIMARY_ORDER if n in vals), None)
+            if prim:
+                chinh, nguon, ngay = vals[prim], prim, asof.get(prim, "")
+            elif c == "USD":
+                chinh, nguon, ngay = 1.0, "tiền tệ gốc", ""
+            else:
+                chinh, nguon, ngay = None, None, ""
         others = {n: v for n, v in vals.items() if n != nguon}
         dev = max(abs(v - chinh) / chinh * 100 for v in others.values()) if chinh and others else None
         cover.append({"ma": c, "nguon_chinh": nguon, "so_NHTW_doi_chieu": len(others),

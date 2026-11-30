@@ -1,6 +1,7 @@
 name: Quet ty gia NHTW
 
 on:
+  pull_request:
   schedule:
     - cron: "0 4 * * *"        # 04:00 UTC mỗi ngày
   workflow_dispatch:           # chạy tay từ tab Actions
@@ -26,6 +27,9 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      - name: Kiểm thử parser
+        run: python -m unittest discover -s tests -v
+
       - name: Chạy scan_nhtw.py
         env:
           ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
@@ -40,8 +44,12 @@ jobs:
             so_sanh_nhtw.xlsx
             ty_gia_nhtw.csv
             ty_gia_nhtw.json
+            raw/
 
+      # Pull request checkout is detached HEAD; do not push generated data from PR checks.
+      # Scheduled/manual runs on the default branch may commit scan history.
       - name: Lưu lịch sử vào repo
+        if: github.event_name != 'pull_request'
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"

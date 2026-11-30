@@ -360,7 +360,7 @@ NGUON = [
     {"name": "Federal Reserve H.10", "nuoc": "Mỹ", "urls": ["https://www.federalreserve.gov/releases/h10/current/default.htm"], "parse": parse_fed},
     {"name": "Bank of Canada", "nuoc": "Canada", "urls": ["https://www.bankofcanada.ca/valet/observations/group/FX_RATES_DAILY/json?recent=1"], "parse": parse_boc},
     {"name": "Bank of Japan", "nuoc": "Nhật", "urls": ["https://www.stat-search.boj.or.jp/api/v1/getDataCode?format=json&lang=en&db=FM08&code=FXERD01"], "parse": parse_boj},
-    {"name": "Bank of Korea (ECOS)", "nuoc": "Hàn Quốc", "key_env": "ECOS_API_KEY", "urls_fn": ecos_url, "parse": parse_ecos},
+    {"name": "Bank of Korea (ECOS)", "nuoc": "Hàn Quốc", "key_env": "ECOS_API_KEY", "optional": True, "urls_fn": ecos_url, "parse": parse_ecos},
     {"name": "Bank Negara Malaysia", "nuoc": "Malaysia", "urls": ["https://api.bnm.gov.my/public/exchange-rate"],
      "headers": {"Accept": "application/vnd.BNM.API.v1+json"}, "parse": parse_bnm},
     {"name": "HKMA", "nuoc": "Hồng Kông", "urls": ["https://api.hkma.gov.hk/public/market-data-and-statistics/monthly-statistical-bulletin/er-ir/hkd-fer-daily?pagesize=1&sortby=end_of_day&sortorder=desc"], "parse": parse_hkma_probe, "probe": True},
@@ -381,6 +381,23 @@ CHUA_CO_API = [
     ("Bank Indonesia", "chưa xác minh (kỳ vọng JISDOR)", "kiểm tra; IDR hiện lấy được qua ECB"),
     ("CBUAE, SAMA", "chưa xác minh API công khai", "kiểm tra cổng dữ liệu chính thức; AED và SAR hiện dùng mức neo chính thức đã xác minh"),
 ]
+
+
+def missing_key_result(source):
+    """Return status, note, and optional backlog item for a source without its API key."""
+    env_name = source["key_env"]
+    if source.get("optional"):
+        return (
+            f"bỏ qua (nguồn tùy chọn; thiếu {env_name})",
+            "Chỉ là nguồn đối chiếu bổ sung; KRW vẫn lấy từ ECB/Federal Reserve H.10 nếu có.",
+            None,
+        )
+    return (
+        f"bỏ qua (thiếu {env_name})",
+        "",
+        {"hang_muc": source["name"], "ly_do": f"thiếu {env_name}",
+         "huong_xu_ly": "đăng ký key miễn phí, đặt biến môi trường rồi chạy lại"},
+    )
 
 
 # ----------------------------- CHẠY -----------------------------
@@ -404,10 +421,14 @@ def main():
         row = {"nhtw": s["name"], "nuoc": s["nuoc"], "can_key": "có" if s.get("key_env") else "không"}
         key = os.environ.get(s["key_env"]) if s.get("key_env") else None
         if s.get("key_env") and not key:
-            row["status"] = f"bỏ qua (thiếu {s['key_env']})"
+            status, note, item = missing_key_result(s)
+            row["status"] = status
+            if note:
+                row["ghi_chu"] = note
             rows.append(row)
-            backlog.append({"hang_muc": s["name"], "ly_do": f"thiếu {s['key_env']}", "huong_xu_ly": "đăng ký key miễn phí, đặt biến môi trường rồi chạy lại"})
-            print(f"- {s['name']}: bỏ qua, chưa có key")
+            if item:
+                backlog.append(item)
+            print(f"- {s['name']}: {status}")
             continue
         try:
             urls = [s["urls_fn"](key)] if s.get("urls_fn") else s["urls"]

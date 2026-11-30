@@ -1,0 +1,1 @@
+{"header":{"success":true,"err_code":"0000","err_msg":"No error found"},"result":{"datasize":1,"records":[{"end_of_day":"2026-10-30","hkd_fer_spot":7.84525,"hkd_fer_1w":-22.5,"hkd_fer_1m":-97,"hkd_fer_3m":-263,"hkd_fer_6m":-492.5,"hkd_fer_9m":-679.5,"hkd_fer_12m":-822}]}}

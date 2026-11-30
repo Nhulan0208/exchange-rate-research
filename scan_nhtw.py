@@ -15,7 +15,7 @@ Cài:   pip install pandas requests openpyxl lxml
 Chạy:  python scan_nhtw.py
 Tùy chọn (biến môi trường):
   ECOS_API_KEY   key miễn phí của Bank of Korea (ecos.bok.or.kr/api)
-  SBV_API_KEY    khóa API miễn phí của AllRatesToday (dữ liệu công bố của SBV; lưu trong GitHub Secrets)
+  SBV_API_KEY    khóa API AllRatesToday (dữ liệu SBV/NBC/BoL; lưu trong GitHub Secrets)
 Kết quả: so_sanh_nhtw.xlsx, ty_gia_nhtw.csv/.json, lich_su/ty_gia_nhtw_<thời điểm>.csv
 
 Thêm một NHTW mới: viết một hàm parse_xxx(content) trả về Parsed(local, per_usd...) rồi thêm
@@ -344,7 +344,7 @@ CHUA_CO_API = [
     ("Banco de México", "có API (SIE) cần token miễn phí", "chỉ cần nếu có hàng đi/đến Mexico"),
     ("MAS (Singapore)", "chưa xác minh", "kiểm tra cổng API của MAS; SGD hiện lấy được qua ECB và Fed"),
     ("Bank Indonesia", "chưa xác minh (kỳ vọng JISDOR)", "kiểm tra; IDR hiện lấy được qua ECB"),
-    ("CBUAE, SAMA, NBC (Campuchia), BoL (Lào)", "chưa xác minh", "kiểm tra từng cổng; AED, SAR, KHR, LAK hiện chưa có nguồn NHTW trực tiếp"),
+    ("CBUAE, SAMA", "chưa xác minh API công khai", "kiểm tra cổng dữ liệu chính thức; AED và SAR hiện dùng mức neo chính thức đã xác minh"),
 ]
 
 

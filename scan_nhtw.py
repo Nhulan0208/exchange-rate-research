@@ -363,8 +363,8 @@ def load_quality_config(path="quality_config.json"):
 
 def quality_policy(code, source, config):
     policy = dict(config["default"])
-    policy.update(config.get("currencies", {}).get(code, {}))
     policy.update(config.get("sources", {}).get(source, {}))
+    policy.update(config.get("currencies", {}).get(code, {}))
     return policy
 
 
@@ -567,6 +567,8 @@ def main():
             except ValueError:
                 age_days = None
         exempt = c in {"USD", "VND", "AED", "SAR"}
+        if exempt and age_days is None:
+            age_days = 0
         state = evaluate_quality(chinh is not None, age_days, len(others), dev, policy, exempt)
         comparator_label = "chưa đối chiếu" if not others else f"{len(others)} nguồn"
         cover.append({"ma": c, "nguon_chinh": nguon, "so_NHTW_doi_chieu": len(others),
@@ -611,7 +613,11 @@ def main():
     with pd.ExcelWriter(OUTPUT_FILE, engine="openpyxl") as xw:
         for name, df, idx in [("ty_gia_chot", df_final, False), ("trang_thai_NHTW", df_main, False),
                               ("X_tren_1USD_theo_NHTW", df_matrix.reset_index(), False), ("nguon_chinh_va_doi_chieu", df_cover, False),
-                              ("canh_bao", pd.DataFrame({"canh_bao": warns or ["không có"]}), False),
+                              ("canh_bao", df_final[["ma", "trang_thai", "nhan_doi_chieu",
+                                                       "so_NHTW_doi_chieu", "lech_max_vs_nguon_chinh_%"]].assign(
+                                  canh_bao=lambda d: d["trang_thai"].map(
+                                      lambda state: "không có" if state == "OK" else state
+                                  )), False),
                               ("cho_chay_sau", df_backlog, False)]:
             if not df.empty:
                 df.to_excel(xw, sheet_name=name, index=idx)

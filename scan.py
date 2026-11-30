@@ -21,6 +21,11 @@ HIST_DATE = "2020-01-02"                       # ngày dùng để thử dữ li
 CHECK_CODES = ["VND", "EUR", "JPY", "GBP", "CNY"]  # các cặp dùng để so sánh chéo
 CRYPTO_SOURCES = {"CM", "ESTV", "JVCEA"}       # nguồn crypto trong Frankfurter v2
 METALS = {"XAU", "XAG", "XPT", "XPD"}
+# Tiền tệ logistics Việt Nam - các nước (quy đổi ra VND)
+LOGI_CODES = ["USD", "CNY", "EUR", "JPY", "KRW", "THB", "SGD", "MYR", "IDR", "INR", "HKD",
+              "TWD", "GBP", "AUD", "CAD", "AED", "SAR", "PHP", "RUB", "KHR", "LAK"]
+VN_BANKS = ["sbv", "vcb"]                      # vapi.vnappmob.com: SBV + Vietcombank
+WARN_PCT = 1.0                                 # cảnh báo nếu lệch > 1% so với trung vị
 
 
 @dataclass
@@ -198,10 +203,58 @@ def check_frankfurter_providers():
         return pd.DataFrame(), pd.DataFrame()
 
 
+def build_vnd_table(all_rates, codes):
+    """all_rates: {tên_api: {mã: số đơn vị mã đó cho 1 USD}}.
+    Trả về (DataFrame VND/1 đơn vị, VND/USD tham chiếu, danh sách cảnh báo).
+    API không có VND (ECB) được tính chéo qua VND/USD tham chiếu = trung vị các API có VND."""
+    vnd_usd = [r["VND"] for r in all_rates.values() if r.get("VND")]
+    warns = []
+    if not vnd_usd:
+        return pd.DataFrame(), None, ["Không API nào có VND"]
+    ref = statistics.median(vnd_usd)
+    rows = []
+    for c in codes:
+        row = {"ma": c}
+        vals = []
+        for name, r in all_rates.items():
+            if r.get(c):
+                v = r.get("VND", ref) / r[c]
+                row[name] = round(v, 4)
+                vals.append(v)
+        if len(vals) >= 2:
+            med = statistics.median(vals)
+            row["trung_vi_VND"] = round(med, 4)
+            dev = max(abs(v - med) / med * 100 for v in vals)
+            row["lech_max_%"] = round(dev, 3)
+            if dev > WARN_PCT:
+                warns.append(f"{c}: lệch {dev:.2f}% giữa các API")
+        rows.append(row)
+    return pd.DataFrame(rows), ref, warns
+
+
+def fetch_vn_banks():
+    """SBV + Vietcombank qua vapi.vnappmob.com (key miễn phí, hết hạn 15 ngày; hoặc đặt VAPI_KEY)."""
+    out = {}
+    try:
+        key = os.environ.get("VAPI_KEY")
+        if not key:
+            j, _, _, _ = fetch(["https://vapi.vnappmob.com/api/request_api_key?scope=exchange_rate"])
+            key = j["results"] if isinstance(j, dict) else j
+        for bank in VN_BANKS:
+            r = requests.get(f"https://vapi.vnappmob.com/api/v2/exchange_rate/{bank}",
+                             headers={**HEADERS, "Authorization": f"Bearer {key}"}, timeout=TIMEOUT)
+            r.raise_for_status()
+            out[bank] = {x["currency"]: x for x in r.json()["results"]}
+    except Exception as e:
+        print(f"  (không lấy được vapi.vnappmob.com: {status_of(e)} {e})")
+    return out
+
+
 # ----------------------------- CHẠY CHÍNH -----------------------------
 
 def main():
     rows, cross, vnd_rows = [], {}, []
+    all_rates = {}
 
     for api in APIS:
         row = {
@@ -232,6 +285,7 @@ def main():
                 "lich_su_" + HIST_DATE: check_history(api, key),
             })
             cross[api["name"]] = {c: res.rates.get(c) for c in CHECK_CODES}
+            all_rates[api["name"]] = res.rates
             for p in res.vnd_providers:
                 vnd_rows.append({
                     "nguon_NHTW": p.get("key"),
@@ -263,6 +317,37 @@ def main():
     if not df_vnd.empty:
         df_vnd = df_vnd.sort_values("VND_per_USD")
 
+    # ---- BƯỚC MỚI: quy đổi ra VND + nguồn Việt Nam ----
+    df_vnd_conv, ref, warns = build_vnd_table(all_rates, LOGI_CODES)
+    vn = fetch_vn_banks()
+    vn_rows = []
+    for c in LOGI_CODES:
+        v, s = vn.get("vcb", {}).get(c), vn.get("sbv", {}).get(c)
+        if v or s:
+            vn_rows.append({
+                "ma": c,
+                "VCB_mua_tien_mat": v.get("buy_cash") if v else None,
+                "VCB_mua_chuyen_khoan": v.get("buy_transfer") if v else None,   # ứng viên tỷ giá hải quan (NĐ 252/2026)
+                "VCB_ban": v.get("sell") if v else None,
+                "SBV_mua": s.get("buy") if s else None,
+                "SBV_ban": s.get("sell") if s else None,
+            })
+    df_vn = pd.DataFrame(vn_rows)
+    if not df_vn.empty and not df_vnd_conv.empty:       # so VCB với trung vị các API
+        m = df_vnd_conv.set_index("ma").get("trung_vi_VND")
+        df_vn["lech_VCB_ck_vs_trung_vi_%"] = [
+            round((r.VCB_mua_chuyen_khoan - m[r.ma]) / m[r.ma] * 100, 3)
+            if r.ma in m.index and pd.notna(r.VCB_mua_chuyen_khoan) else None
+            for r in df_vn.itertuples()]
+    if not vn:
+        warns.append("Không lấy được SBV/Vietcombank (vapi.vnappmob.com)")
+    print(f"\n== QUY ĐỔI VND (VND/USD tham chiếu = {ref}) ==")
+    print(df_vnd_conv.to_string(index=False))
+    if not df_vn.empty:
+        print("\n== SBV / VIETCOMBANK ==")
+        print(df_vn.to_string(index=False))
+    print("\n== CẢNH BÁO ==", *(warns or ["không có"]), sep="\n  ")
+
     print("\n== Nhà cung cấp của Frankfurter có Việt Nam/SBV không? ==")
     df_prov, df_prov_vn = check_frankfurter_providers()
     if df_prov_vn.empty:
@@ -286,6 +371,10 @@ def main():
         df_main.to_excel(xw, sheet_name="so_sanh", index=False)
         df_cross.to_excel(xw, sheet_name="ty_gia", index=False)
         df_dev.to_excel(xw, sheet_name="do_lech", index=False)
+        df_vnd_conv.to_excel(xw, sheet_name="quy_doi_VND", index=False)
+        if not df_vn.empty:
+            df_vn.to_excel(xw, sheet_name="VN_SBV_VCB", index=False)
+        pd.DataFrame({"canh_bao": warns or ["không có"]}).to_excel(xw, sheet_name="canh_bao", index=False)
         if not df_vnd.empty:
             df_vnd.to_excel(xw, sheet_name="VND_nguon_frankfurter", index=False)
         if not df_prov.empty:

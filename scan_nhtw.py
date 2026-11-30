@@ -41,7 +41,7 @@ WARN_PCT = 1.0   # cảnh báo nếu một NHTW lệch > 1% so với trung vị 
 
 # Quy tắc chọn tỷ giá chính thức: lấy ĐÚNG MỘT nguồn NHTW theo thứ tự này, các NHTW còn lại chỉ để đối chiếu.
 # Không dùng trung vị vì trung vị không phải con số do NHTW nào công bố.
-PRIMARY_ORDER = ["ECB", "Bank of Russia (CBR)", "Federal Reserve H.10"]
+PRIMARY_ORDER = ["ECB", "Bank of Russia (CBR)", "Federal Reserve H.10", "National Bank of Cambodia (NBC)", "Bank of the Lao PDR (BoL)"]
 # Tiền tệ neo cố định do chính NHTW phát hành quy định (đã khớp với các NHTW khác trong lượt quét)
 PEG = {"AED": (3.6725, "CBUAE: neo cố định"), "SAR": (3.75, "SAMA: neo cố định")}
 

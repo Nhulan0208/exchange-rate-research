@@ -302,6 +302,35 @@ def parse_sbv(contents):
                   "USD/VND central reference; dữ liệu SBV qua API mirror AllRatesToday")
 
 
+
+def _parse_central_bank_pair(contents, bank, base, quote, allowed_types):
+    """Parse the documented single-pair response and reject derived values."""
+    payload = json.loads(contents[0])
+    if str(payload.get("bank", "")).lower() != bank:
+        raise ValueError(f"API không xác nhận ngân hàng {bank}")
+    if str(payload.get("source", "")).upper() != base or str(payload.get("target", "")).upper() != quote:
+        raise ValueError(f"{bank}: cặp tiền trả về không phải {base}/{quote}")
+    kind = str(payload.get("rate_type", "")).lower()
+    value = _f(payload.get("rate"))
+    if kind not in allowed_types or payload.get("derived") is not False or not value or value <= 0:
+        raise ValueError(f"{bank}: tỷ giá không phải loại công bố trực tiếp {sorted(allowed_types)}")
+    rate_date = str(payload.get("rate_date") or "")
+    if not rate_date:
+        raise ValueError(f"{bank}: thiếu rate_date")
+    return Parsed({"USD": 1.0, quote: value}, rate_date,
+                  f"{kind} do {bank.upper()} công bố trực tiếp; API mirror AllRatesToday")
+
+
+def parse_nbc(contents):
+    # NBC's USD/KHR row is explicitly published as reference.
+    return _parse_central_bank_pair(contents, "nbc", "USD", "KHR", {"reference"})
+
+
+def parse_bol(contents):
+    # BoL's documented USD/LAK pair endpoint returns its published buy rate.
+    return _parse_central_bank_pair(contents, "bol", "USD", "LAK", {"buy"})
+
+
 def parse_hkma_probe(contents):
     recs = json.loads(contents[0])["result"]["records"]
     return Parsed({}, str(recs[0].get("end_of_day", "")) if recs else "",
@@ -321,6 +350,12 @@ NGUON = [
     {"name": "SBV", "nuoc": "Việt Nam", "key_env": "SBV_API_KEY",
      "urls": ["https://allratestoday.com/api/v1/central-bank/sbv/latest"],
      "headers_fn": lambda key: {"Authorization": f"Bearer {key}"}, "parse": parse_sbv},
+    {"name": "National Bank of Cambodia (NBC)", "nuoc": "Campuchia", "key_env": "SBV_API_KEY",
+     "urls": ["https://allratestoday.com/api/v1/central-bank/nbc/latest?source=USD&target=KHR"],
+     "headers_fn": lambda key: {"Authorization": f"Bearer {key}"}, "parse": parse_nbc},
+    {"name": "Bank of the Lao PDR (BoL)", "nuoc": "Lào", "key_env": "SBV_API_KEY",
+     "urls": ["https://allratestoday.com/api/v1/central-bank/bol/latest?source=USD&target=LAK"],
+     "headers_fn": lambda key: {"Authorization": f"Bearer {key}"}, "parse": parse_bol},
     {"name": "ECB", "nuoc": "Khu vực EUR", "urls": ["https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"], "parse": parse_ecb},
     {"name": "Federal Reserve H.10", "nuoc": "Mỹ", "urls": ["https://www.federalreserve.gov/releases/h10/current/default.htm"], "parse": parse_fed},
     {"name": "Bank of Canada", "nuoc": "Canada", "urls": ["https://www.bankofcanada.ca/valet/observations/group/FX_RATES_DAILY/json?recent=1"], "parse": parse_boc},

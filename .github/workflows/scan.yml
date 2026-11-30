@@ -1,0 +1,28 @@
+name: Scan Exchange Rate APIs
+
+on:
+  workflow_dispatch:      # bấm nút chạy tay
+  schedule:
+    - cron: "0 1 * * *"   # chạy mỗi ngày lúc 01:00 UTC
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - name: Run scan
+        run: python scan.py
+        env:
+          OXR_API_KEY: ${{ secrets.OXR_API_KEY }}   # nếu có API key
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ket-qua
+          path: so_sanh_api.xlsx

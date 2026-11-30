@@ -1,0 +1,345 @@
+"""
+Quét API tỷ giá CHÍNH THỨC của ngân hàng trung ương (NHTW), gọi trực tiếp, không qua bên trung gian.
+
+Mục đích: báo giá và tính chi phí logistics (không dùng cho tờ khai hải quan).
+
+Việc script làm:
+  1. Gọi từng NHTW trong danh sách NGUON, đo trạng thái, độ trễ, số tiền tệ, ngày dữ liệu.
+  2. Quy mọi nguồn về cùng một dạng: số đơn vị tiền X cho 1 USD.
+  3. So sánh chéo giữa các NHTW, báo tiền tệ nào chưa có NHTW nào phủ.
+  4. Nếu có tỷ giá SBV (biến môi trường SBV_USD_VND), tính VND cho 1 đơn vị ngoại tệ.
+  5. Ghi mọi nguồn lỗi và NHTW chưa có API vào sheet cho_chay_sau.
+
+Cài:   pip install pandas requests openpyxl lxml
+Chạy:  python scan_nhtw.py
+Tùy chọn (biến môi trường):
+  ECOS_API_KEY   key miễn phí của Bank of Korea (ecos.bok.or.kr/api)
+  SBV_USD_VND    tỷ giá trung tâm USD/VND của SBV hôm nay, ví dụ 25100
+Kết quả: so_sanh_nhtw.xlsx, ty_gia_nhtw.csv/.json, lich_su/ty_gia_nhtw_<thời điểm>.csv
+
+Thêm một NHTW mới: viết một hàm parse_xxx(content) trả về Parsed(local, per_usd...) rồi thêm
+một dòng vào danh sách NGUON. Nguồn nào lỗi sẽ tự vào sheet cho_chay_sau, không làm dừng cả lượt quét.
+"""
+import io
+import json
+import os
+import statistics
+import time
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+
+import pandas as pd
+import requests
+
+TIMEOUT = 25
+HEADERS = {"User-Agent": "exchange-rate-research/3.0 (official central bank sources)"}
+OUTPUT_FILE = "so_sanh_nhtw.xlsx"
+WARN_PCT = 1.0   # cảnh báo nếu một NHTW lệch > 1% so với trung vị (các NHTW chốt ở giờ khác nhau)
+
+LOGI_CODES = ["USD", "CNY", "EUR", "JPY", "KRW", "THB", "SGD", "MYR", "IDR", "INR", "HKD",
+              "TWD", "GBP", "AUD", "CAD", "AED", "SAR", "PHP", "RUB", "KHR", "LAK"]
+NHTW_PHAT_HANH = {"AED": "Central Bank of the UAE", "SAR": "SAMA (Ả Rập Xê Út)", "KHR": "National Bank of Cambodia",
+                  "LAK": "Bank of the Lao PDR", "CNY": "PBoC / CFETS", "INR": "Reserve Bank of India",
+                  "IDR": "Bank Indonesia", "TWD": "Central Bank of the Republic of China (Taiwan)"}
+
+
+@dataclass
+class Parsed:
+    per_usd: dict = field(default_factory=dict)   # mã -> số đơn vị mã đó cho 1 USD
+    as_of: str = ""
+    note: str = ""
+
+
+def from_local(local_per_unit: dict, local_code: str, as_of="", note=""):
+    """local_per_unit: mã -> số đơn vị tiền nội tệ cho 1 đơn vị mã đó. Quy về X cho 1 USD."""
+    lp = dict(local_per_unit)
+    lp[local_code] = 1.0
+    usd = lp.get("USD")
+    if not usd:
+        return Parsed({}, as_of, "không có USD trong bảng")
+    out = {c: usd / v for c, v in lp.items() if v}
+    out["USD"] = 1.0
+    return Parsed(out, as_of, note)
+
+
+def _f(x):
+    try:
+        return float(str(x).replace(",", ".").strip())
+    except Exception:
+        return None
+
+
+# ----------------------------- PARSER TỪNG NHTW -----------------------------
+
+def parse_ecb(contents):
+    ns = {"e": "http://www.ecb.int/vocabulary/2002-08-01/eurofxref"}
+    day = ET.fromstring(contents[0]).find(".//e:Cube/e:Cube", ns)
+    eur = {c.get("currency"): float(c.get("rate")) for c in day.findall("e:Cube", ns)}   # X cho 1 EUR
+    return from_local({c: 1.0 / r for c, r in eur.items()}, "EUR", day.get("time"))
+
+
+def parse_boc(contents):
+    obs = json.loads(contents[0])["observations"][-1]
+    cad = {k[2:5]: float(v["v"]) for k, v in obs.items() if k.startswith("FX") and isinstance(v, dict)}
+    return from_local(cad, "CAD", obs.get("d", ""))
+
+
+def parse_nbp(contents):
+    pln, date = {}, ""
+    for c in contents:
+        t = json.loads(c)[0]
+        date = max(date, t.get("effectiveDate", ""))
+        for r in t["rates"]:
+            pln[r["code"]] = r["mid"]
+    return from_local(pln, "PLN", date)
+
+
+def parse_cnb(contents):
+    lines = contents[0].decode("utf-8", "ignore").strip().splitlines()
+    czk = {}
+    for ln in lines[2:]:
+        p = ln.split("|")
+        if len(p) == 5:
+            amt, rate = _f(p[2]), _f(p[4])
+            if amt and rate:
+                czk[p[3]] = rate / amt
+    return from_local(czk, "CZK", lines[0].strip())
+
+
+def parse_cbr(contents):
+    root = ET.fromstring(contents[0])
+    rub = {}
+    for v in root.iter("Valute"):
+        nom, val = _f(v.findtext("Nominal")), _f(v.findtext("Value"))
+        if nom and val:
+            rub[v.findtext("CharCode")] = val / nom
+    return from_local(rub, "RUB", root.get("Date", ""))
+
+
+def parse_tcmb(contents):
+    root = ET.fromstring(contents[0])
+    try_ = {}
+    for c in root.iter("Currency"):
+        unit = _f(c.findtext("Unit")) or 1
+        vals = [x for x in (_f(c.findtext("ForexBuying")), _f(c.findtext("ForexSelling"))) if x]
+        if vals:
+            try_[c.get("CurrencyCode")] = statistics.mean(vals) / unit
+    return from_local(try_, "TRY", root.get("Date", ""), "trung bình mua-bán ngoại hối")
+
+
+def parse_bnm(contents):
+    j = json.loads(contents[0])
+    myr = {}
+    for it in j["data"]:
+        r = it.get("rate", {})
+        mid = r.get("middle_rate") or statistics.mean([x for x in (r.get("buying_rate"), r.get("selling_rate")) if x])
+        myr[it["currency_code"]] = mid / (it.get("unit") or 1)
+    return from_local(myr, "MYR", (j.get("meta") or {}).get("last_updated", ""))
+
+
+def parse_norges(contents):
+    df = pd.read_csv(io.StringIO(contents[0].decode("utf-8")))
+    nok = {}
+    for _, r in df.iterrows():
+        nok[r["BASE_CUR"]] = float(r["OBS_VALUE"]) / (10 ** int(r.get("UNIT_MULT", 0)))
+    return from_local(nok, "NOK", str(df["TIME_PERIOD"].max()))
+
+
+def _find_boj(node):
+    if isinstance(node, dict):
+        if "SURVEY_DATES" in node and "VALUES" in node:
+            return node
+        for v in node.values():
+            r = _find_boj(v)
+            if r:
+                return r
+    elif isinstance(node, list):
+        for v in node:
+            r = _find_boj(v)
+            if r:
+                return r
+
+
+def parse_boj(contents):
+    node = _find_boj(json.loads(contents[0]))
+    pairs = [(d, v) for d, v in zip(node["SURVEY_DATES"], node["VALUES"]) if v not in (None, "", "ND")]
+    d, v = pairs[-1]
+    return Parsed({"USD": 1.0, "JPY": float(v)}, str(d), "chỉ USD/JPY (chuỗi FXERD01)")
+
+
+def parse_ecos(contents):
+    rows = json.loads(contents[0])["StatisticSearch"]["row"]
+    r = rows[-1]
+    return Parsed({"USD": 1.0, "KRW": float(r["DATA_VALUE"])}, r["TIME"], "chỉ USD/KRW")
+
+
+FED_MAP = {"china": "CNY", "japan": "JPY", "korea": "KRW", "singapore": "SGD", "thailand": "THB",
+           "malaysia": "MYR", "india": "INR", "hong kong": "HKD", "taiwan": "TWD", "canada": "CAD",
+           "australia": "AUD", "euro": "EUR", "united kingdom": "GBP", "u.k.": "GBP"}
+FED_USD_PER_UNIT = {"AUD", "EUR", "GBP", "NZD"}   # H.10 niêm yết USD trên 1 đơn vị với các tiền này
+
+
+def parse_fed(contents):
+    tables = pd.read_html(io.StringIO(contents[0].decode("utf-8", "ignore")))
+    out = {"USD": 1.0}
+    for tb in tables:
+        for _, row in tb.iterrows():
+            name = str(row.iloc[0]).lower()
+            code = next((c for k, c in FED_MAP.items() if k in name), None)
+            nums = [_f(x) for x in row.iloc[1:] if _f(x)]
+            if code and nums:
+                v = nums[-1]
+                out[code] = 1.0 / v if code in FED_USD_PER_UNIT else v
+    return Parsed(out, "", "bảng H.10 hằng tuần, lấy cột số liệu cuối cùng")
+
+
+def parse_hkma_probe(contents):
+    recs = json.loads(contents[0])["result"]["records"]
+    return Parsed({}, str(recs[0].get("end_of_day", "")) if recs else "",
+                  f"chỉ dò: {len(recs[0]) - 1 if recs else 0} cột tiền tệ; cần xác nhận đơn vị trước khi dùng tính toán")
+
+
+def ecos_url(key):
+    end = datetime.now(timezone.utc).date()
+    start = end - timedelta(days=10)
+    return (f"https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/en/1/10/731Y001/D/"
+            f"{start:%Y%m%d}/{end:%Y%m%d}/0000001")
+
+
+# ----------------------------- DANH SÁCH NHTW -----------------------------
+# Mỗi dòng: tên, nước, danh sách URL (tất cả phải gọi được), hàm parse. key_env nếu cần key miễn phí.
+NGUON = [
+    {"name": "ECB", "nuoc": "Khu vực EUR", "urls": ["https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"], "parse": parse_ecb},
+    {"name": "Federal Reserve H.10", "nuoc": "Mỹ", "urls": ["https://www.federalreserve.gov/releases/h10/current/default.htm"], "parse": parse_fed},
+    {"name": "Bank of Canada", "nuoc": "Canada", "urls": ["https://www.bankofcanada.ca/valet/observations/group/FX_RATES_DAILY/json?recent=1"], "parse": parse_boc},
+    {"name": "Bank of Japan", "nuoc": "Nhật", "urls": ["https://www.stat-search.boj.or.jp/api/v1/getDataCode?format=json&lang=en&db=FM08&code=FXERD01"], "parse": parse_boj},
+    {"name": "Bank of Korea (ECOS)", "nuoc": "Hàn Quốc", "key_env": "ECOS_API_KEY", "urls_fn": ecos_url, "parse": parse_ecos},
+    {"name": "Bank Negara Malaysia", "nuoc": "Malaysia", "urls": ["https://api.bnm.gov.my/public/exchange-rate"],
+     "headers": {"Accept": "application/vnd.BNM.API.v1+json"}, "parse": parse_bnm},
+    {"name": "HKMA", "nuoc": "Hồng Kông", "urls": ["https://api.hkma.gov.hk/public/market-data-and-statistics/monthly-statistical-bulletin/er-ir/hkd-fer-daily?pagesize=1&sortby=end_of_day&sortorder=desc"], "parse": parse_hkma_probe},
+    {"name": "NBP", "nuoc": "Ba Lan", "urls": ["https://api.nbp.pl/api/exchangerates/tables/A/?format=json", "https://api.nbp.pl/api/exchangerates/tables/B/?format=json"], "parse": parse_nbp},
+    {"name": "CNB", "nuoc": "Séc", "urls": ["https://www.cnb.cz/en/financial-markets/foreign-exchange-market/central-bank-exchange-rate-fixing/central-bank-exchange-rate-fixing/daily.txt"], "parse": parse_cnb},
+    {"name": "Norges Bank", "nuoc": "Na Uy", "urls": ["https://data.norges-bank.no/api/data/EXR/B..NOK.SP?format=sdmx-csv&lastNObservations=1"], "parse": parse_norges},
+    {"name": "Bank of Russia (CBR)", "nuoc": "Nga", "urls": ["https://www.cbr.ru/scripts/XML_daily.asp"], "parse": parse_cbr},
+    {"name": "TCMB", "nuoc": "Thổ Nhĩ Kỳ", "urls": ["https://www.tcmb.gov.tr/kurlar/today.xml"], "parse": parse_tcmb},
+]
+
+# NHTW chưa có API công khai đã xác minh: ghi vào cho_chay_sau để tìm tiếp
+CHUA_CO_API = [
+    ("SBV (Việt Nam)", "chỉ công bố tỷ giá trung tâm trên sbv.gov.vn, chưa thấy API", "đọc trang công khai hằng ngày hoặc xin SBV kênh dữ liệu"),
+    ("PBoC / CFETS (Trung Quốc)", "chưa xác minh được API công khai", "tìm cổng dữ liệu của CFETS; trước mắt lấy CNY qua ECB và Fed"),
+    ("Reserve Bank of India", "chưa xác minh được API công khai", "kiểm tra cổng dữ liệu RBI (DBIE)"),
+    ("Bank of Thailand", "có API nhưng cần key miễn phí", "đăng ký key ở cổng API của BoT, thêm một dòng vào NGUON"),
+    ("Banco de México", "có API (SIE) cần token miễn phí", "chỉ cần nếu có hàng đi/đến Mexico"),
+    ("MAS (Singapore)", "chưa xác minh", "kiểm tra cổng API của MAS; SGD hiện lấy được qua ECB và Fed"),
+    ("Bank Indonesia", "chưa xác minh (kỳ vọng JISDOR)", "kiểm tra; IDR hiện lấy được qua ECB"),
+    ("CBUAE, SAMA, NBC (Campuchia), BoL (Lào)", "chưa xác minh", "kiểm tra từng cổng; AED, SAR, KHR, LAK hiện chưa có nguồn NHTW trực tiếp"),
+]
+
+
+# ----------------------------- CHẠY -----------------------------
+
+def fetch_all(urls, headers=None):
+    contents, total = [], 0
+    for u in urls:
+        t = time.time()
+        r = requests.get(u, headers={**HEADERS, **(headers or {})}, timeout=TIMEOUT)
+        total += int((time.time() - t) * 1000)
+        r.raise_for_status()
+        contents.append(r.content)
+    return contents, total
+
+
+def main():
+    now = datetime.now(timezone.utc)
+    rows, rates, backlog = [], {}, []
+
+    for s in NGUON:
+        row = {"nhtw": s["name"], "nuoc": s["nuoc"], "can_key": "có" if s.get("key_env") else "không"}
+        key = os.environ.get(s["key_env"]) if s.get("key_env") else None
+        if s.get("key_env") and not key:
+            row["status"] = f"bỏ qua (thiếu {s['key_env']})"
+            rows.append(row)
+            backlog.append({"hang_muc": s["name"], "ly_do": f"thiếu {s['key_env']}", "huong_xu_ly": "đăng ký key miễn phí, đặt biến môi trường rồi chạy lại"})
+            print(f"- {s['name']}: bỏ qua, chưa có key")
+            continue
+        try:
+            urls = [s["urls_fn"](key)] if s.get("urls_fn") else s["urls"]
+            contents, ms = fetch_all(urls, s.get("headers"))
+            res = s["parse"](contents)
+            row.update({"status": "OK", "latency_ms": ms, "so_tien_te": len(res.per_usd),
+                        "ngay_du_lieu": res.as_of, "ghi_chu": res.note})
+            if res.per_usd:
+                rates[s["name"]] = res.per_usd
+            print(f"- {s['name']}: OK ({ms} ms, {len(res.per_usd)} tiền tệ, {res.as_of})")
+        except Exception as e:
+            code = f"HTTP {e.response.status_code}" if isinstance(e, requests.HTTPError) and e.response is not None else type(e).__name__
+            row["status"] = f"lỗi: {code}"
+            row["ghi_chu"] = str(e)[:150]
+            backlog.append({"hang_muc": s["name"], "ly_do": f"{code} {str(e)[:100]}",
+                            "huong_xu_ly": "kiểm tra URL và cấu trúc trả về trên trang tài liệu của NHTW, sửa parser"})
+            print(f"- {s['name']}: {row['status']}")
+        rows.append(row)
+        time.sleep(0.5)
+
+    # Ma trận X/USD theo từng NHTW, độ lệch, phủ sóng
+    df_matrix = pd.DataFrame({n: {c: r.get(c) for c in LOGI_CODES} for n, r in rates.items()})
+    df_matrix.index.name = "ma"
+    cover, warns, final_rows = [], [], []
+    sbv = float(os.environ["SBV_USD_VND"]) if os.environ.get("SBV_USD_VND") else None
+    for c in LOGI_CODES:
+        vals = {n: r[c] for n, r in rates.items() if r.get(c)}
+        med = statistics.median(vals.values()) if vals else None
+        dev = max(abs(v - med) / med * 100 for v in vals.values()) if len(vals) >= 2 else None
+        cover.append({"ma": c, "so_NHTW": len(vals), "cac_NHTW": ", ".join(vals), "lech_max_%": round(dev, 3) if dev is not None else None})
+        if dev is not None and dev > WARN_PCT:
+            warns.append(f"{c}: các NHTW lệch tối đa {dev:.2f}%")
+        if not vals:
+            backlog.append({"hang_muc": f"Tiền tệ {c}", "ly_do": "chưa có NHTW nào trong lượt quét phủ tiền tệ này",
+                            "huong_xu_ly": f"tìm API chính thức của {NHTW_PHAT_HANH.get(c, 'NHTW phát hành ' + c)}"})
+        if med:
+            final_rows.append({"ma": c, "so_don_vi_tren_1USD_trung_vi_NHTW": round(med, 6), "so_NHTW": len(vals),
+                               "VND_tren_1_don_vi": round(sbv / med, 4) if sbv else None,
+                               "nguon_USD_VND": "SBV tỷ giá trung tâm" if sbv else "chưa nhập SBV_USD_VND",
+                               "thoi_diem_quet_UTC": now.strftime("%Y-%m-%d %H:%M")})
+    if not sbv:
+        warns.append("Chưa có SBV_USD_VND nên chưa tính VND; đặt biến môi trường rồi chạy lại")
+    for name, why, how in CHUA_CO_API:
+        backlog.append({"hang_muc": name, "ly_do": why, "huong_xu_ly": how})
+
+    df_main, df_cover = pd.DataFrame(rows), pd.DataFrame(cover)
+    df_final, df_backlog = pd.DataFrame(final_rows), pd.DataFrame(backlog)
+
+    pd.set_option("display.width", 240)
+    pd.set_option("display.max_columns", 40)
+    print("\n== TRẠNG THÁI TỪNG NHTW ==");
+    print(df_main.to_string(index=False))
+    print("\n== PHỦ TIỀN TỆ ==");
+    print(df_cover.to_string(index=False))
+    print("\n== CẢNH BÁO ==", *(warns or ["không có"]), sep="\n  ")
+    print("\n== CHO CHẠY SAU ==", *[f"{b['hang_muc']}: {b['ly_do']}" for b in backlog], sep="\n  ")
+
+    with pd.ExcelWriter(OUTPUT_FILE, engine="openpyxl") as xw:
+        for name, df, idx in [("ty_gia_chot", df_final, False), ("trang_thai_NHTW", df_main, False),
+                              ("X_tren_1USD_theo_NHTW", df_matrix.reset_index(), False), ("phu_tien_te", df_cover, False),
+                              ("canh_bao", pd.DataFrame({"canh_bao": warns or ["không có"]}), False),
+                              ("cho_chay_sau", df_backlog, False)]:
+            if not df.empty:
+                df.to_excel(xw, sheet_name=name, index=idx)
+        for ws in xw.book.worksheets:
+            for col in ws.columns:
+                w = max(len(str(c.value)) if c.value is not None else 0 for c in col)
+                ws.column_dimensions[col[0].column_letter].width = min(w + 2, 60)
+
+    df_final.to_csv("ty_gia_nhtw.csv", index=False, encoding="utf-8-sig")
+    with open("ty_gia_nhtw.json", "w", encoding="utf-8") as f:
+        json.dump({"quet_luc_UTC": now.isoformat(), "usd_vnd_sbv": sbv, "canh_bao": warns,
+                   "rows": json.loads(df_final.to_json(orient="records"))}, f, ensure_ascii=False, indent=1)
+    os.makedirs("lich_su", exist_ok=True)
+    df_final.to_csv(f"lich_su/ty_gia_nhtw_{now:%Y%m%d_%H%M}.csv", index=False, encoding="utf-8-sig")
+    print(f"\nĐã ghi: {OUTPUT_FILE}, ty_gia_nhtw.csv/.json, lich_su/")
+
+
+if __name__ == "__main__":
+    main()

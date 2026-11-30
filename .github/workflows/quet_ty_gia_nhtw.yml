@@ -1,0 +1,50 @@
+name: Quet ty gia NHTW
+
+on:
+  schedule:
+    - cron: "0 4 * * *"        # 04:00 UTC mỗi ngày
+  workflow_dispatch:           # chạy tay từ tab Actions
+    inputs:
+      sbv_usd_vnd:
+        description: "Tỷ giá trung tâm USD/VND của SBV hôm nay (không bắt buộc)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write              # để workflow tự lưu kết quả vào repo
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Chạy scan_nhtw.py
+        env:
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+          SBV_USD_VND: ${{ inputs.sbv_usd_vnd }}
+        run: python scan_nhtw.py
+
+      - name: Lưu file kết quả để tải về
+        uses: actions/upload-artifact@v4
+        with:
+          name: ket-qua-nhtw
+          path: |
+            so_sanh_nhtw.xlsx
+            ty_gia_nhtw.csv
+            ty_gia_nhtw.json
+
+      - name: Lưu lịch sử vào repo
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add lich_su ty_gia_nhtw.csv ty_gia_nhtw.json so_sanh_nhtw.xlsx
+          git commit -m "Luu ty gia $(date -u +%F_%H%M)" || echo "Không có thay đổi"
+          git push

@@ -115,6 +115,21 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(note, "")
         self.assertEqual(item["hang_muc"], "Example source")
 
+    def test_quality_states_and_comparator_label_are_separate(self):
+        from scan_nhtw import evaluate_quality
+        policy = {"max_deviation_pct": 1.0, "max_age_days": 7, "min_comparators": 1}
+        self.assertEqual(evaluate_quality(True, 1, 2, 0.99, policy), "OK")
+        self.assertEqual(evaluate_quality(True, 1, 2, 1.01, policy), "SUY_GIAM")
+        self.assertEqual(evaluate_quality(True, 8, 2, 0.1, policy), "SUY_GIAM")
+        self.assertEqual(evaluate_quality(False, None, 0, None, policy), "LOI")
+
+    def test_pegs_and_usd_do_not_degrade_only_for_missing_comparators(self):
+        from scan_nhtw import evaluate_quality
+        policy = {"max_deviation_pct": 1.0, "max_age_days": 7, "min_comparators": 1}
+        for code in ("USD", "AED", "SAR", "VND"):
+            with self.subTest(code=code):
+                self.assertEqual(evaluate_quality(True, 0, 0, None, policy, exempt_comparators=True), "OK")
+
     def test_safe_error_message_redacts_ecos_url_and_key(self):
         from scan_nhtw import safe_error_message
 

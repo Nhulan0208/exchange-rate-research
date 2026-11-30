@@ -337,6 +337,51 @@ def parse_hkma_probe(contents):
                   f"chỉ dò: {len(recs[0]) - 1 if recs else 0} cột tiền tệ; cần xác nhận đơn vị trước khi dùng tính toán")
 
 
+def load_quality_config(path="quality_config.json"):
+    """Load quality thresholds; the checked-in JSON file supplies safe defaults."""
+    config = {
+        "default": {
+            "max_deviation_pct": WARN_PCT,
+            "max_age_days": 7,
+            "min_comparators": 1,
+            "fail_on_missing_primary": False,
+        },
+        "currencies": {},
+        "sources": {},
+    }
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as fh:
+            supplied = json.load(fh)
+        for section in ("default", "currencies", "sources"):
+            if isinstance(supplied.get(section), dict):
+                if section == "default":
+                    config[section].update(supplied[section])
+                else:
+                    config[section] = supplied[section]
+    return config
+
+
+def quality_policy(code, source, config):
+    policy = dict(config["default"])
+    policy.update(config.get("currencies", {}).get(code, {}))
+    policy.update(config.get("sources", {}).get(source, {}))
+    return policy
+
+
+def evaluate_quality(primary_found, age_days, comparator_count, deviation_pct,
+                     policy, exempt_comparators=False):
+    """Return LOI/SUY_GIAM/OK; comparator label is intentionally independent."""
+    if not primary_found:
+        return "LOI"
+    if age_days is None or age_days > policy["max_age_days"]:
+        return "SUY_GIAM"
+    if not exempt_comparators and comparator_count < policy["min_comparators"]:
+        return "SUY_GIAM"
+    if deviation_pct is not None and deviation_pct > policy["max_deviation_pct"]:
+        return "SUY_GIAM"
+    return "OK"
+
+
 def safe_error_message(exc, secret_values=()):
     """Keep useful exception text while removing request URLs and credential values."""
     message = str(exc)
@@ -443,6 +488,7 @@ def fetch_all(urls, headers=None):
 
 def main():
     now = datetime.now(timezone.utc)
+    quality_config = load_quality_config()
     rows, rates, backlog, asof = [], {}, [], {}
 
     for s in NGUON:
@@ -497,9 +543,10 @@ def main():
     if not sbv and os.environ.get("SBV_USD_VND"):
         sbv = float(os.environ["SBV_USD_VND"])
         sbv_asof = "manual override"
+    fail_on_missing_primary = bool(quality_config["default"].get("fail_on_missing_primary", False))
+    missing_primary = False
     for c in LOGI_CODES:
         vals = {n: r[c] for n, r in rates.items() if r.get(c)} if c != "USD" else {}
-        # AED/SAR: ưu tiên mức neo do chính CBUAE/SAMA công bố, không lấy nguồn thứ ba.
         if c in PEG:
             chinh, nguon, ngay = PEG[c][0], PEG[c][1], "neo chính thức"
         else:
@@ -511,18 +558,36 @@ def main():
             else:
                 chinh, nguon, ngay = None, None, ""
         others = {n: v for n, v in vals.items() if n != nguon}
-        dev = max(abs(v - chinh) / chinh * 100 for v in others.values()) if chinh and others else None
+        dev = max(abs(v - chinh) / chinh * 100 for v in others.values()) if chinh else None
+        policy = quality_policy(c, nguon, quality_config)
+        age_days = None
+        if ngay and ngay != "neo chính thức":
+            try:
+                age_days = (now.date() - datetime.strptime(ngay, "%Y-%m-%d").date()).days
+            except ValueError:
+                age_days = None
+        exempt = c in {"USD", "VND", "AED", "SAR"}
+        state = evaluate_quality(chinh is not None, age_days, len(others), dev, policy, exempt)
+        comparator_label = "chưa đối chiếu" if not others else f"{len(others)} nguồn"
         cover.append({"ma": c, "nguon_chinh": nguon, "so_NHTW_doi_chieu": len(others),
-                      "cac_NHTW_doi_chieu": ", ".join(others), "lech_max_vs_nguon_chinh_%": round(dev, 3) if dev is not None else None})
-        if dev is not None and dev > WARN_PCT:
+                      "nhan_doi_chieu": comparator_label,
+                      "cac_NHTW_doi_chieu": ", ".join(others),
+                      "lech_max_vs_nguon_chinh_%": round(dev, 3) if dev is not None else None,
+                      "trang_thai": state})
+        if dev is not None and dev > policy["max_deviation_pct"]:
             warns.append(f"{c}: có NHTW đối chiếu lệch {dev:.2f}% so với nguồn chính {nguon}")
         if chinh is None:
+            missing_primary = True
             backlog.append({"hang_muc": f"Tiền tệ {c}", "ly_do": "CHƯA CÓ nguồn NHTW đạt yêu cầu, không tính tỷ giá",
                             "huong_xu_ly": f"tìm API chính thức của {NHTW_PHAT_HANH.get(c, 'NHTW phát hành ' + c)}"})
-            continue
-        final_rows.append({"ma": c, "so_don_vi_tren_1USD": round(chinh, 6), "nguon_chinh": nguon, "ngay_du_lieu_nguon": ngay,
-                           "so_NHTW_doi_chieu": len(others), "lech_max_vs_nguon_chinh_%": round(dev, 3) if dev is not None else None,
-                           "VND_tren_1_don_vi": round(sbv / chinh, 4) if sbv else None,
+        if state != "OK":
+            warns.append(f"{c}: trạng thái chất lượng {state}; nguồn chính={nguon or 'không có'}, tuổi dữ liệu={age_days}")
+        final_rows.append({"ma": c, "so_don_vi_tren_1USD": round(chinh, 6) if chinh is not None else None,
+                           "nguon_chinh": nguon, "ngay_du_lieu_nguon": ngay,
+                           "so_NHTW_doi_chieu": len(others), "nhan_doi_chieu": comparator_label,
+                           "lech_max_vs_nguon_chinh_%": round(dev, 3) if dev is not None else None,
+                           "trang_thai": state,
+                           "VND_tren_1_don_vi": round(sbv / chinh, 4) if sbv and chinh else None,
                            "ngay_USD_VND_SBV": sbv_asof,
                            "nguon_USD_VND": "SBV (API mirror AllRatesToday)" if sbv else "thiếu SBV_API_KEY hoặc API lỗi",
                            "thoi_diem_quet_UTC": now.strftime("%Y-%m-%d %H:%M")})
@@ -562,6 +627,8 @@ def main():
     os.makedirs("lich_su", exist_ok=True)
     df_final.to_csv(f"lich_su/ty_gia_nhtw_{now:%Y%m%d_%H%M}.csv", index=False, encoding="utf-8-sig")
     print(f"\nĐã ghi: {OUTPUT_FILE}, ty_gia_nhtw.csv/.json, lich_su/")
+    if fail_on_missing_primary and missing_primary:
+        raise SystemExit("Thiếu nguồn chính cho ít nhất một tiền tệ (fail_on_missing_primary=true)")
 
 
 if __name__ == "__main__":

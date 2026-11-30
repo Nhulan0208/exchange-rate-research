@@ -14,6 +14,7 @@ jobs:
       - run: python scan.py
         env:
           OXR_API_KEY: ${{ secrets.OXR_API_KEY }}
+          CURRENCYLAYER_API_KEY: ${{ secrets.CURRENCYLAYER_API_KEY }}
           VAPI_KEY: ${{ secrets.VAPI_KEY }}
       - uses: actions/upload-artifact@v4
         with:

@@ -45,6 +45,6 @@ jobs:
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add lich_su ty_gia_nhtw.csv ty_gia_nhtw.json so_sanh_nhtw.xlsx
+          git add lich_su raw ty_gia_nhtw.csv ty_gia_nhtw.json so_sanh_nhtw.xlsx
           git commit -m "Luu ty gia $(date -u +%F_%H%M)" || echo "Không có thay đổi"
           git push

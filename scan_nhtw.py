@@ -350,7 +350,7 @@ def safe_error_message(exc, secret_values=()):
             return "[ECOS URL đã che; key=***]"
         return "[URL đã che]"
 
-    return re.sub(r"https?://[^\\s\\]\\[\\)\\}\\"']+", redact_url, message)
+    return re.sub(r"https?://\S+", redact_url, message)
 
 
 def ecos_url(key):

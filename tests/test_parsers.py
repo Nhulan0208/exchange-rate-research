@@ -86,6 +86,16 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(parsed.as_of, TODAY)
 
 
+    def test_rate_matrix_keeps_numeric_rates_and_date_row_without_dtype_conflict(self):
+        from scan_nhtw import build_rate_matrix
+        matrix = build_rate_matrix(
+            {"ECB": {"USD": 1.0, "EUR": 0.92}},
+            {"ECB": "2026-11-27"},
+        )
+        self.assertEqual(matrix.loc["ngay_du_lieu", "ECB"], "2026-11-27")
+        self.assertEqual(matrix.loc["EUR", "ECB"], 0.92)
+        self.assertEqual(matrix.dtypes["ECB"], object)
+
     def test_missing_ecos_key_is_optional_and_not_backlogged(self):
         from scan_nhtw import missing_key_result
         status, note, item = missing_key_result({

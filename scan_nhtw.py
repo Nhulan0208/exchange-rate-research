@@ -7,14 +7,15 @@ Việc script làm:
   1. Gọi từng NHTW trong danh sách NGUON, đo trạng thái, độ trễ, số tiền tệ, ngày dữ liệu.
   2. Quy mọi nguồn về cùng một dạng: số đơn vị tiền X cho 1 USD.
   3. So sánh chéo giữa các NHTW, báo tiền tệ nào chưa có NHTW nào phủ.
-  4. Nếu có tỷ giá SBV (biến môi trường SBV_USD_VND), tính VND cho 1 đơn vị ngoại tệ.
+  4. Lấy tỷ giá trung tâm USD/VND do SBV công bố qua API dữ liệu có ghi rõ nguồn SBV,
+     rồi tính VND cho 1 đơn vị ngoại tệ.
   5. Ghi mọi nguồn lỗi và NHTW chưa có API vào sheet cho_chay_sau.
 
 Cài:   pip install pandas requests openpyxl lxml
 Chạy:  python scan_nhtw.py
 Tùy chọn (biến môi trường):
   ECOS_API_KEY   key miễn phí của Bank of Korea (ecos.bok.or.kr/api)
-  SBV_USD_VND    tỷ giá trung tâm USD/VND của SBV hôm nay, ví dụ 25100
+  SBV_API_KEY    khóa API miễn phí của AllRatesToday (dữ liệu công bố của SBV; lưu trong GitHub Secrets)
 Kết quả: so_sanh_nhtw.xlsx, ty_gia_nhtw.csv/.json, lich_su/ty_gia_nhtw_<thời điểm>.csv
 
 Thêm một NHTW mới: viết một hàm parse_xxx(content) trả về Parsed(local, per_usd...) rồi thêm
@@ -268,6 +269,39 @@ def parse_fed(contents):
     return Parsed(out, " | ".join(sorted(labels)), "bảng H.10, cột số liệu cuối cùng")
 
 
+
+
+def parse_sbv(contents):
+    """
+    Read the SBV-published USD/VND central reference rate from AllRatesToday's
+    API mirror. Fail closed: require an explicit USD -> VND reference row,
+    reject derived values, and retain the publisher's rate_date.
+    """
+    payload = json.loads(contents[0])
+    if payload.get("source") not in (None, "sbv"):
+        raise ValueError("API không xác nhận nguồn SBV")
+    rows = payload.get("rates")
+    if not isinstance(rows, list):
+        raise ValueError("SBV API thiếu danh sách rates")
+    matches = []
+    for row in rows:
+        base = str(row.get("base", "")).upper()
+        quote = str(row.get("quote", "")).upper()
+        kind = str(row.get("type", row.get("rate_type", ""))).lower()
+        derived = row.get("derived", False)
+        value = _f(row.get("value", row.get("rate")))
+        if base == "USD" and quote == "VND" and kind in ("reference", "central", "central_rate") and not derived:
+            if value and 20000 <= value <= 30000:
+                matches.append(value)
+    if len(matches) != 1:
+        raise ValueError(f"Cần đúng 1 dòng USD/VND reference do SBV công bố; tìm thấy {len(matches)}")
+    rate_date = str(payload.get("rate_date") or payload.get("date") or "")
+    if not rate_date:
+        raise ValueError("SBV API không trả về rate_date")
+    return Parsed({"USD": 1.0, "VND": matches[0]}, rate_date,
+                  "USD/VND central reference; dữ liệu SBV qua API mirror AllRatesToday")
+
+
 def parse_hkma_probe(contents):
     recs = json.loads(contents[0])["result"]["records"]
     return Parsed({}, str(recs[0].get("end_of_day", "")) if recs else "",
@@ -284,6 +318,9 @@ def ecos_url(key):
 # ----------------------------- DANH SÁCH NHTW -----------------------------
 # Mỗi dòng: tên, nước, danh sách URL (tất cả phải gọi được), hàm parse. key_env nếu cần key miễn phí.
 NGUON = [
+    {"name": "SBV", "nuoc": "Việt Nam", "key_env": "SBV_API_KEY",
+     "urls": ["https://allratestoday.com/api/v1/central-bank/sbv/latest"],
+     "headers_fn": lambda key: {"Authorization": f"Bearer {key}"}, "parse": parse_sbv},
     {"name": "ECB", "nuoc": "Khu vực EUR", "urls": ["https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"], "parse": parse_ecb},
     {"name": "Federal Reserve H.10", "nuoc": "Mỹ", "urls": ["https://www.federalreserve.gov/releases/h10/current/default.htm"], "parse": parse_fed},
     {"name": "Bank of Canada", "nuoc": "Canada", "urls": ["https://www.bankofcanada.ca/valet/observations/group/FX_RATES_DAILY/json?recent=1"], "parse": parse_boc},
@@ -301,7 +338,6 @@ NGUON = [
 
 # NHTW chưa có API công khai đã xác minh: ghi vào cho_chay_sau để tìm tiếp
 CHUA_CO_API = [
-    ("SBV (Việt Nam)", "chỉ công bố tỷ giá trung tâm trên sbv.gov.vn, chưa thấy API", "đọc trang công khai hằng ngày hoặc xin SBV kênh dữ liệu"),
     ("PBoC / CFETS (Trung Quốc)", "chưa xác minh được API công khai", "tìm cổng dữ liệu của CFETS; trước mắt lấy CNY qua ECB và Fed"),
     ("Reserve Bank of India", "chưa xác minh được API công khai", "kiểm tra cổng dữ liệu RBI (DBIE)"),
     ("Bank of Thailand", "có API nhưng cần key miễn phí", "đăng ký key ở cổng API của BoT, thêm một dòng vào NGUON"),
@@ -340,7 +376,10 @@ def main():
             continue
         try:
             urls = [s["urls_fn"](key)] if s.get("urls_fn") else s["urls"]
-            contents, ms = fetch_all(urls, s.get("headers"))
+            headers = s.get("headers", {})
+            if s.get("headers_fn"):
+                headers = {**headers, **s["headers_fn"](key)}
+            contents, ms = fetch_all(urls, headers)
             os.makedirs("raw", exist_ok=True)
             for i, c in enumerate(contents):
                 with open(f"raw/{re.sub(r'[^A-Za-z0-9]+', '_', s['name']).strip('_')}_{now:%Y%m%d_%H%M}_{i}.txt", "wb") as fh:
@@ -369,7 +408,12 @@ def main():
     df_matrix.index.name = "ma"
     df_matrix.loc["ngay_du_lieu"] = pd.Series(asof)
     cover, warns, final_rows = [], [], []
-    sbv = float(os.environ["SBV_USD_VND"]) if os.environ.get("SBV_USD_VND") else None
+    sbv = rates.get("SBV", {}).get("VND")
+    sbv_asof = asof.get("SBV", "")
+    # Temporary manual override remains available for emergency recovery only.
+    if not sbv and os.environ.get("SBV_USD_VND"):
+        sbv = float(os.environ["SBV_USD_VND"])
+        sbv_asof = "manual override"
     for c in LOGI_CODES:
         vals = {n: r[c] for n, r in rates.items() if r.get(c)} if c != "USD" else {}
         # AED/SAR: ưu tiên mức neo do chính CBUAE/SAMA công bố, không lấy nguồn thứ ba.
@@ -396,10 +440,11 @@ def main():
         final_rows.append({"ma": c, "so_don_vi_tren_1USD": round(chinh, 6), "nguon_chinh": nguon, "ngay_du_lieu_nguon": ngay,
                            "so_NHTW_doi_chieu": len(others), "lech_max_vs_nguon_chinh_%": round(dev, 3) if dev is not None else None,
                            "VND_tren_1_don_vi": round(sbv / chinh, 4) if sbv else None,
-                           "nguon_USD_VND": "SBV tỷ giá trung tâm" if sbv else "chưa nhập SBV_USD_VND",
+                           "ngay_USD_VND_SBV": sbv_asof,
+                           "nguon_USD_VND": "SBV (API mirror AllRatesToday)" if sbv else "thiếu SBV_API_KEY hoặc API lỗi",
                            "thoi_diem_quet_UTC": now.strftime("%Y-%m-%d %H:%M")})
     if not sbv:
-        warns.append("Chưa có SBV_USD_VND nên chưa tính VND; đặt biến môi trường rồi chạy lại")
+        warns.append("Chưa lấy được tỷ giá trung tâm SBV; kiểm tra GitHub Secret SBV_API_KEY và trạng thái API")
     for name, why, how in CHUA_CO_API:
         backlog.append({"hang_muc": name, "ly_do": why, "huong_xu_ly": how})
 
@@ -429,7 +474,7 @@ def main():
 
     df_final.to_csv("ty_gia_nhtw.csv", index=False, encoding="utf-8-sig")
     with open("ty_gia_nhtw.json", "w", encoding="utf-8") as f:
-        json.dump({"quet_luc_UTC": now.isoformat(), "usd_vnd_sbv": sbv, "canh_bao": warns,
+        json.dump({"quet_luc_UTC": now.isoformat(), "usd_vnd_sbv": sbv, "ngay_usd_vnd_sbv": sbv_asof, "canh_bao": warns,
                    "rows": json.loads(df_final.to_json(orient="records"))}, f, ensure_ascii=False, indent=1)
     os.makedirs("lich_su", exist_ok=True)
     df_final.to_csv(f"lich_su/ty_gia_nhtw_{now:%Y%m%d_%H%M}.csv", index=False, encoding="utf-8-sig")

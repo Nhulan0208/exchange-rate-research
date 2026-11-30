@@ -86,5 +86,24 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(parsed.as_of, TODAY)
 
 
+    def test_missing_ecos_key_is_optional_and_not_backlogged(self):
+        from scan_nhtw import missing_key_result
+        status, note, item = missing_key_result({
+            "name": "Bank of Korea (ECOS)", "key_env": "ECOS_API_KEY", "optional": True
+        })
+        self.assertIn("nguồn tùy chọn", status)
+        self.assertIn("KRW vẫn lấy từ ECB/Federal Reserve H.10", note)
+        self.assertIsNone(item)
+
+    def test_missing_required_key_still_enters_backlog(self):
+        from scan_nhtw import missing_key_result
+        status, note, item = missing_key_result({
+            "name": "Example source", "key_env": "EXAMPLE_API_KEY"
+        })
+        self.assertIn("thiếu EXAMPLE_API_KEY", status)
+        self.assertEqual(note, "")
+        self.assertEqual(item["hang_muc"], "Example source")
+
+
 if __name__ == "__main__":
     unittest.main()

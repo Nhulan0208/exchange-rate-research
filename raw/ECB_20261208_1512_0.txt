@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">
+	<gesmes:subject>Reference rates</gesmes:subject>
+	<gesmes:Sender>
+		<gesmes:name>European Central Bank</gesmes:name>
+	</gesmes:Sender>
+	<Cube>
+		<Cube time='2026-12-08'>
+			<Cube currency='USD' rate='1.0846'/>
+			<Cube currency='JPY' rate='174.25'/>
+			<Cube currency='CZK' rate='24.485'/>
+			<Cube currency='DKK' rate='7.4739'/>
+			<Cube currency='GBP' rate='0.83490'/>
+			<Cube currency='HUF' rate='368.80'/>
+			<Cube currency='PLN' rate='4.4483'/>
+			<Cube currency='RON' rate='5.3502'/>
+			<Cube currency='SEK' rate='11.2315'/>
+			<Cube currency='CHF' rate='0.9278'/>
+			<Cube currency='ISK' rate='137.00'/>
+			<Cube currency='NOK' rate='10.6955'/>
+			<Cube currency='TRY' rate='55.3539'/>
+			<Cube currency='AUD' rate='1.6488'/>
+			<Cube currency='BRL' rate='6.2513'/>
+			<Cube currency='CAD' rate='1.5469'/>
+			<Cube currency='CNY' rate='7.2381'/>
+			<Cube currency='HKD' rate='8.4939'/>
+			<Cube currency='IDR' rate='19955.01'/>
+			<Cube currency='ILS' rate='3.5457'/>
+			<Cube currency='INR' rate='100.3690'/>
+			<Cube currency='KRW' rate='1430.54'/>
+			<Cube currency='MXN' rate='21.5791'/>
+			<Cube currency='MYR' rate='4.4930'/>
+			<Cube currency='NZD' rate='2.0072'/>
+			<Cube currency='PHP' rate='69.620'/>
+			<Cube currency='SGD' rate='1.4028'/>
+			<Cube currency='THB' rate='36.725'/>
+			<Cube currency='ZAR' rate='18.8969'/>
+		</Cube>
+	</Cube>
+</gesmes:Envelope>

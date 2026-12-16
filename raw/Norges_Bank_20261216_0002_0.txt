@@ -1,0 +1,42 @@
+STRUCTURE,STRUCTURE_ID,ACTION,FREQ:Frequency,BASE_CUR:Base Currency,QUOTE_CUR:Quote Currency,TENOR:Tenor,TIME_PERIOD:Time Period,OBS_VALUE:Observation Value,DECIMALS:Decimals,CALCULATED:Calculated,UNIT_MULT:Unit Multiplier,COLLECTION:Collection Indicator
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,HUF: Hungarian forint,NOK: Norwegian krone,SP: Spot,2026-12-15,2.9434,4,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,DKK: Danish krone,NOK: Norwegian krone,SP: Spot,2026-12-15,145.07,2,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,RUB: Russian rouble,NOK: Norwegian krone,SP: Spot,2022-03-01,8.413,3,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,MMK: Myanmar kyat,NOK: Norwegian krone,SP: Spot,2026-12-15,0.4812,4,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,"XDR: IMF, special drawing rights",NOK: Norwegian krone,SP: Spot,2026-12-15,13.44043,5,true,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,TRY: Turkish lira,NOK: Norwegian krone,SP: Spot,2026-12-15,19.72,2,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,RON: New Romanian leu,NOK: Norwegian krone,SP: Spot,2026-12-15,202.85,2,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,NZD: New Zealand dollar,NOK: Norwegian krone,SP: Spot,2026-12-15,5.4079,4,false,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,JPY: Japanese yen,NOK: Norwegian krone,SP: Spot,2026-12-15,6.2356,4,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,HKD: Hong Kong dollar,NOK: Norwegian krone,SP: Spot,2026-12-15,1.2898,4,false,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,CZK: Czech koruna,NOK: Norwegian krone,SP: Spot,2026-12-15,44.276,3,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,CAD: Canadian dollar,NOK: Norwegian krone,SP: Spot,2026-12-15,7.0013,4,false,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,BDT: Bangladeshi taka,NOK: Norwegian krone,SP: Spot,2026-12-15,8.08,2,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,USD: US dollar,NOK: Norwegian krone,SP: Spot,2026-12-15,10.1044,4,false,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,THB: Thai baht,NOK: Norwegian krone,SP: Spot,2026-12-15,29.745,3,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,PLN: Polish zloty,NOK: Norwegian krone,SP: Spot,2026-12-15,2.4286,4,false,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,AUD: Australian dollar,NOK: Norwegian krone,SP: Spot,2026-12-15,6.5092,4,false,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,MYR: Malaysian ringgit,NOK: Norwegian krone,SP: Spot,2026-12-15,2.4173,4,false,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,INR: Indian rupee,NOK: Norwegian krone,SP: Spot,2026-12-15,10.984,3,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,IDR: Indonesian rupiah,NOK: Norwegian krone,SP: Spot,2026-12-15,0.054867,6,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,GBP: Pound sterling,NOK: Norwegian krone,SP: Spot,2026-12-15,12.9593,4,false,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,CNY: Chinese yuan,NOK: Norwegian krone,SP: Spot,2026-12-15,150.84,2,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,BRL: Brazilian real,NOK: Norwegian krone,SP: Spot,2026-12-15,1.7474,4,false,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,VND: Vietnamese dong,NOK: Norwegian krone,SP: Spot,2026-12-15,0.0388,4,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,BYN: Belarusian new rouble,NOK: Norwegian krone,SP: Spot,2026-12-15,3.3255,4,false,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,TWI: Trade-weighted krone exchange rate,NOK: Norwegian krone,SP: Spot,2026-12-15,123.83,2,true,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,SGD: Singapore dollar,NOK: Norwegian krone,SP: Spot,2026-12-15,7.767,4,false,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,PKR: Pakistani rupee,NOK: Norwegian krone,SP: Spot,2026-12-15,3.655,3,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,MXN: Mexican peso,NOK: Norwegian krone,SP: Spot,2026-12-15,51.08,2,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,ILS: Israeli new shekel,NOK: Norwegian krone,SP: Spot,2026-12-15,3.0104,4,false,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,I44: Import-weighted krone exchange rate,NOK: Norwegian krone,SP: Spot,2026-12-15,112.74,2,true,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,EUR: Euro,NOK: Norwegian krone,SP: Spot,2026-12-15,10.845,4,false,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,CHF: Swiss franc,NOK: Norwegian krone,SP: Spot,2026-12-15,1163.5,2,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,HRK: Croatian kuna,NOK: Norwegian krone,SP: Spot,2022-12-30,139.51,2,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,BGN: Bulgarian lev,NOK: Norwegian krone,SP: Spot,2025-12-31,605.53,2,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,ISK: Icelandic krona,NOK: Norwegian krone,SP: Spot,2026-12-15,7.94,2,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,ZAR: South African rand,NOK: Norwegian krone,SP: Spot,2026-12-15,0.5746,4,false,0: Units,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,TWD: New Taiwan dollar,NOK: Norwegian krone,SP: Spot,2026-12-15,30.521,3,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,SEK: Swedish krona,NOK: Norwegian krone,SP: Spot,2026-12-15,95.58,2,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,PHP: Philippine peso,NOK: Norwegian krone,SP: Spot,2026-12-15,15.772,3,false,2: Hundreds,C: ECB concertation time 14:15 CET
+dataflow,NB:EXR(1.0): Exchange rates,I,B: Business,KRW: South Korean won,NOK: Norwegian krone,SP: Spot,2026-12-15,0.7532,4,false,2: Hundreds,C: ECB concertation time 14:15 CET

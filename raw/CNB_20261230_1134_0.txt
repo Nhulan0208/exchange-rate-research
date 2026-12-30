@@ -1,0 +1,32 @@
+29 Dec 2026 #248
+Country|Currency|Amount|Code|Rate
+Australia|dollar|1|AUD|14.981
+Brazil|real|1|BRL|4.054
+Canada|dollar|1|CAD|16.004
+China|renminbi|1|CNY|3.450
+Denmark|krone|1|DKK|3.283
+EMU|euro|1|EUR|24.545
+Hongkong|dollar|1|HKD|2.937
+Hungary|forint|100|HUF|6.718
+Iceland|krona|100|ISK|18.101
+IMF|SDR|1|XDR|30.563
+India|rupee|100|INR|24.600
+Indonesia|rupiah|1000|IDR|1.247
+Israel|new shekel|1|ILS|6.937
+Japan|yen|100|JPY|14.142
+Malaysia|ringgit|1|MYR|5.534
+Mexico|peso|1|MXN|1.157
+New Zealand|dollar|1|NZD|12.353
+Norway|krone|1|NOK|2.305
+Philippines|peso|100|PHP|35.822
+Poland|zloty|1|PLN|5.536
+Romania|leu|1|RON|4.588
+Singapore|dollar|1|SGD|17.702
+South Africa|rand|1|ZAR|1.288
+South Korea|won|100|KRW|1.729
+Sweden|krona|1|SEK|2.184
+Switzerland|franc|1|CHF|26.553
+Thailand|baht|100|THB|67.771
+Turkey|lira|100|TRY|44.543
+United Kingdom|pound|1|GBP|29.416
+USA|dollar|1|USD|23.019
